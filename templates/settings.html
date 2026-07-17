@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+
+{% block title %}Configuration - Smart Attendance{% endblock %}
+{% block page_title %}System Configuration{% endblock %}
+
+{% block content %}
+<div class="people-grid" style="grid-template-columns: 3fr 2fr;">
+    <!-- Main configurations card -->
+    <div class="card" style="display: flex; flex-direction: column; gap: 24px;">
+        <h3 style="font-family: 'Outfit', sans-serif; font-size: 16px; font-weight: 700; border-bottom: 1px solid var(--border-color); padding-bottom: 12px; margin-bottom: 10px;">
+            <i class="fa-solid fa-gear text-primary"></i> Recognition & Policy Configuration
+        </h3>
+        
+        <form action="{{ url_for('save_settings') }}" method="POST">
+            <!-- Late arrival threshold -->
+            <div class="form-group">
+                <label for="late_cutoff_time">Late Arrival Cutoff Time (HH:MM)</label>
+                <input type="time" id="late_cutoff_time" name="late_cutoff_time" class="form-control" value="{{ settings.late_cutoff_time }}" required>
+                <span style="font-size: 10px; color: var(--text-muted);">Check-ins recorded after this time will be status marked as 'Late'.</span>
+            </div>
+
+            <!-- Face Matching Slider -->
+            <div class="form-group" style="margin-top: 15px;">
+                <label for="confidence_threshold">Face Similarity Match Cutoff (YuNet + SFace)</label>
+                <div style="display: flex; align-items: center; gap: 15px;">
+                    <input type="range" id="confidence_threshold" name="confidence_threshold" min="0.10" max="0.90" step="0.01" class="form-control" style="padding: 0; flex-grow: 1;" value="{{ settings.confidence_threshold }}" oninput="updateFaceText(this.value)">
+                    <span id="face-val-display" style="font-size: 14px; font-weight: 700; color: var(--primary); min-width: 40px; text-align: right;">{{ settings.confidence_threshold }}</span>
+                </div>
+                <span style="font-size: 10px; color: var(--text-muted);">Lower is looser (more matches), higher is stricter (more rejections). Standard default is 0.383.</span>
+            </div>
+
+            <!-- Voice Matching Slider -->
+            <div class="form-group" style="margin-top: 15px; border-top: 1px solid var(--border-color); padding-top: 15px;">
+                <label for="voice_threshold">Voiceprint Similarity Match Cutoff (FFT Cosine)</label>
+                <div style="display: flex; align-items: center; gap: 15px;">
+                    <input type="range" id="voice_threshold" name="voice_threshold" min="0.40" max="0.95" step="0.01" class="form-control" style="padding: 0; flex-grow: 1;" value="{{ settings.voice_threshold }}" oninput="updateVoiceText(this.value)">
+                    <span id="voice-val-display" style="font-size: 14px; font-weight: 700; color: var(--warning); min-width: 40px; text-align: right;">{{ settings.voice_threshold }}</span>
+                </div>
+                <span style="font-size: 10px; color: var(--text-muted);">Standard default is 0.70. Cosine similarity threshold for acoustic voice verification.</span>
+            </div>
+            
+            <button type="submit" class="btn btn-primary" style="margin-top: 20px; width: 160px;">
+                <i class="fa-solid fa-floppy-disk"></i> Save Settings
+            </button>
+        </form>
+    </div>
+
+    <!-- Administrative tools (wipe database) -->
+    <div class="card" style="display: flex; flex-direction: column; gap: 20px; height: fit-content; border-color: rgba(239,68,68,0.2);">
+        <h3 style="font-family: 'Outfit', sans-serif; font-size: 16px; font-weight: 700; border-bottom: 1px solid rgba(239,68,68,0.2); padding-bottom: 12px; margin-bottom: 10px; color: var(--danger);">
+            <i class="fa-solid fa-triangle-exclamation"></i> Danger Zone
+        </h3>
+        
+        <p style="font-size: 12px; color: var(--text-muted); line-height: 1.5;">
+            Warning: The following actions will permanently erase data. Be careful.
+        </p>
+
+        <form action="{{ url_for('wipe_attendance_data') }}" method="POST" onsubmit="return confirm('WIPE ATTENDANCE DATA:\nAre you sure you want to delete ALL logs and check-in records? This action CANNOT be undone.');">
+            <button type="submit" class="btn btn-secondary btn-block" style="color: var(--warning); border-color: rgba(245, 158, 11, 0.2);">
+                <i class="fa-solid fa-broom"></i> Wipe Attendance Records
+            </button>
+        </form>
+        
+        <form action="{{ url_for('wipe_system_database') }}" method="POST" onsubmit="return confirm('FULL DATABASE RESET:\nAre you sure you want to reset the database? This deletes ALL student profiles, biometrics, logs, and settings.');">
+            <button type="submit" class="btn btn-danger btn-block">
+                <i class="fa-solid fa-skull-crossbones"></i> Full Factory Reset
+            </button>
+        </form>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    function updateFaceText(val) {
+        document.getElementById("face-val-display").textContent = val;
+    }
+    function updateVoiceText(val) {
+        document.getElementById("voice-val-display").textContent = val;
+    }
+</script>
+{% endblock %}

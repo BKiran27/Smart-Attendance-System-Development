@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}Smart Attendance System{% endblock %}</title>
+    <!-- FontAwesome for dashboard icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Main Style Sheet -->
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}">
+    {% block extra_css %}{% endblock %}
+</head>
+<body>
+    <!-- Sidebar Navigation -->
+    <div class="sidebar">
+        <div class="sidebar-logo">
+            <h1><i class="fa-solid fa-id-card color-primary"></i> Smart Face ID</h1>
+            <span>Attendance Console</span>
+        </div>
+        <ul class="sidebar-menu">
+            <li>
+                <a href="{{ url_for('dashboard') }}" class="sidebar-link {% if active_page == 'dashboard' %}active{% endif %}">
+                    <i class="fa-solid fa-chart-line"></i> Dashboard
+                </a>
+            </li>
+            <li>
+                <a href="{{ url_for('scanner') }}" class="sidebar-link {% if active_page == 'scanner' %}active{% endif %}">
+                    <i class="fa-solid fa-camera"></i> Live Scanner
+                </a>
+            </li>
+            <li>
+                <a href="{{ url_for('register') }}" class="sidebar-link {% if active_page == 'register' %}active{% endif %}">
+                    <i class="fa-solid fa-user-plus"></i> Enroll Student
+                </a>
+            </li>
+            <li>
+                <a href="{{ url_for('people') }}" class="sidebar-link {% if active_page == 'people' %}active{% endif %}">
+                    <i class="fa-solid fa-folder-open"></i> Directory Roster
+                </a>
+            </li>
+            <li>
+                <a href="{{ url_for('logs') }}" class="sidebar-link {% if active_page == 'logs' %}active{% endif %}">
+                    <i class="fa-solid fa-clock-rotate-left"></i> Attendance Logs
+                </a>
+            </li>
+            <li>
+                <a href="{{ url_for('settings') }}" class="sidebar-link {% if active_page == 'settings' %}active{% endif %}">
+                    <i class="fa-solid fa-sliders"></i> Configuration
+                </a>
+            </li>
+        </ul>
+        <div class="sidebar-footer">
+            <div class="theme-toggle">
+                <span>Dark Theme</span>
+                <i class="fa-solid fa-moon"></i>
+            </div>
+        </div>
+    </div>
+
+    <!-- Main Content Wrapper -->
+    <div class="main-wrapper">
+        <header class="top-navbar">
+            <div class="nav-title">
+                <h2>{% block page_title %}Overview{% endblock %}</h2>
+            </div>
+            <div class="user-profile">
+                {% if current_user.is_authenticated %}
+                    <span>Admin Session</span>
+                    <div class="avatar">A</div>
+                    <a href="{{ url_for('logout') }}" class="logout-btn"><i class="fa-solid fa-right-from-bracket"></i> Logout</a>
+                {% else %}
+                    <a href="{{ url_for('login') }}" class="btn btn-primary btn-sm"><i class="fa-solid fa-right-to-bracket"></i> Sign In</a>
+                {% endif %}
+            </div>
+        </header>
+
+        <div class="container">
+            <!-- Flash Message System Banners -->
+            {% with messages = get_flashed_messages(with_categories=true) %}
+                {% if messages %}
+                    {% for category, message in messages %}
+                        <div style="padding: 12px; margin-bottom: 20px; border-radius: 6px; font-size: 13px; font-weight: 500;
+                            {% if category == 'success' %}
+                                background-color: rgba(16, 185, 129, 0.15); color: var(--success); border: 1px solid rgba(16, 185, 129, 0.3);
+                            {% elif category == 'error' %}
+                                background-color: rgba(239, 68, 68, 0.15); color: var(--danger); border: 1px solid rgba(239, 68, 68, 0.3);
+                            {% else %}
+                                background-color: rgba(245, 158, 11, 0.15); color: var(--warning); border: 1px solid rgba(245, 158, 11, 0.3);
+                            {% endif %}">
+                            <i class="fa-solid {% if category == 'success' %}fa-circle-check{% elif category == 'error' %}fa-triangle-exclamation{% else %}fa-circle-info{% endif %}"></i>
+                            {{ message }}
+                        </div>
+                    {% endfor %}
+                {% endif %}
+            {% endwith %}
+
+            {% block content %}{% endblock %}
+        </div>
+    </div>
+
+    <!-- Main JavaScript Logic -->
+    <script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+    {% block extra_js %}{% endblock %}
+</body>
+</html>

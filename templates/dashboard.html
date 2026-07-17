@@ -1,0 +1,215 @@
+{% extends "base.html" %}
+
+{% block title %}Dashboard - Smart Attendance System{% endblock %}
+{% block page_title %}Analytics Dashboard{% endblock %}
+
+{% block content %}
+<!-- Statistics Cards Grid -->
+<div class="stats-grid">
+    <div class="card stat-card">
+        <div class="stat-icon" style="background-color: rgba(31, 106, 165, 0.15); color: var(--primary);">
+            <i class="fa-solid fa-graduation-cap"></i>
+        </div>
+        <div class="stat-info">
+            <span class="stat-val">{{ stats.total_enrolled }}</span>
+            <span class="stat-label">Total Roster</span>
+        </div>
+    </div>
+    
+    <div class="card stat-card">
+        <div class="stat-icon" style="background-color: rgba(16, 185, 129, 0.15); color: var(--success);">
+            <i class="fa-solid fa-circle-check"></i>
+        </div>
+        <div class="stat-info">
+            <span class="stat-val">{{ stats.present_count }}</span>
+            <span class="stat-label">Present Today</span>
+        </div>
+    </div>
+
+    <div class="card stat-card">
+        <div class="stat-icon" style="background-color: rgba(245, 158, 11, 0.15); color: var(--warning);">
+            <i class="fa-solid fa-user-clock"></i>
+        </div>
+        <div class="stat-info">
+            <span class="stat-val">{{ stats.late_count }}</span>
+            <span class="stat-label">Late Checked-In</span>
+        </div>
+    </div>
+
+    <div class="card stat-card">
+        <div class="stat-icon" style="background-color: rgba(239, 68, 68, 0.15); color: var(--danger);">
+            <i class="fa-solid fa-circle-xmark"></i>
+        </div>
+        <div class="stat-info">
+            <span class="stat-val">{{ stats.absent_count }}</span>
+            <span class="stat-label">Absent / Missing</span>
+        </div>
+    </div>
+</div>
+
+<!-- Charts Grid -->
+<div class="charts-grid">
+    <!-- Line Chart (Weekly Timeline) -->
+    <div class="card">
+        <div class="chart-header">
+            <h3>Roster Check-In Trends</h3>
+            <span style="font-size: 11px; color: var(--text-muted);">Last 7 Active Days</span>
+        </div>
+        <div style="height: 280px; position: relative;">
+            <canvas id="timelineChart"></canvas>
+        </div>
+    </div>
+    
+    <!-- Doughnut Chart (Today's Status) -->
+    <div class="card">
+        <div class="chart-header">
+            <h3>Today's Attendance Status</h3>
+            <span style="font-size: 11px; color: var(--text-muted);">Percentage breakdown</span>
+        </div>
+        <div style="height: 280px; position: relative; display: flex; align-items: center; justify-content: center;">
+            <canvas id="statusChart"></canvas>
+        </div>
+    </div>
+</div>
+
+<!-- Recent Verification Activity Table -->
+<div class="card">
+    <div class="chart-header" style="margin-bottom: 15px;">
+        <h3>Today's Scanner Logs</h3>
+        <a href="{{ url_for('logs') }}" class="btn btn-secondary" style="padding: 6px 12px; font-size: 12px;"><i class="fa-solid fa-list-ul"></i> View All logs</a>
+    </div>
+    <div class="table-responsive">
+        {% if logs %}
+            <table class="attendance-table">
+                <thead>
+                    <tr>
+                        <th>Student ID</th>
+                        <th>Full Name</th>
+                        <th>Department</th>
+                        <th>Check-In</th>
+                        <th>Check-Out</th>
+                        <th>Method</th>
+                        <th>Status</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for l in logs %}
+                        <tr>
+                            <td><strong>{{ l.student_id }}</strong></td>
+                            <td>{{ l.name }}</td>
+                            <td>{{ l.department }}</td>
+                            <td><i class="fa-regular fa-clock text-muted"></i> {{ l.check_in }}</td>
+                            <td>
+                                {% if l.check_out %}
+                                    <i class="fa-regular fa-clock text-muted"></i> {{ l.check_out }}
+                                {% else %}
+                                    <span style="color: var(--text-muted); font-style: italic;">-- : -- : --</span>
+                                {% endif %}
+                            </td>
+                            <td>
+                                <span style="font-size: 11px; font-weight: 500;">
+                                    {% if l.method == 'Face' %}
+                                        <i class="fa-solid fa-face-smile" style="color: var(--primary)"></i> Face ID
+                                    {% elif l.method == 'Voice' %}
+                                        <i class="fa-solid fa-microphone" style="color: var(--warning)"></i> Voice
+                                    {% elif l.method == 'RFID' %}
+                                        <i class="fa-solid fa-id-card" style="color: var(--secondary)"></i> RFID
+                                    {% else %}
+                                        <i class="fa-solid fa-user-pen" style="color: var(--text-muted)"></i> Manual
+                                    {% endif %}
+                                </span>
+                            </td>
+                            <td>
+                                <span class="badge {% if l.status == 'Present' %}badge-present{% elif l.status == 'Late' %}badge-late{% else %}badge-absent{% endif %}">
+                                    {{ l.status }}
+                                </span>
+                            </td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        {% else %}
+            <p style="text-align: center; color: var(--text-muted); padding: 30px; font-style: italic;">No student check-ins logged for today yet.</p>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<!-- ChartJS via CDN -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script>
+    // 1. Line Chart: Check-in trends
+    const timelineCtx = document.getElementById('timelineChart').getContext('2d');
+    
+    // Server passed data
+    const trendDates = {{ trend_data.dates | tojson }};
+    const trendCounts = {{ trend_data.counts | tojson }};
+    
+    new Chart(timelineCtx, {
+        type: 'line',
+        data: {
+            labels: trendDates.length > 0 ? trendDates : ['No Data'],
+            datasets: [{
+                label: 'Present Students',
+                data: trendCounts.length > 0 ? trendCounts : [0],
+                borderColor: '#1F6AA5',
+                backgroundColor: 'rgba(31, 106, 165, 0.1)',
+                borderWidth: 3,
+                tension: 0.35,
+                fill: true,
+                pointBackgroundColor: '#1F6AA5',
+                pointRadius: 4
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+                legend: { display: false }
+            },
+            scales: {
+                y: {
+                    grid: { color: 'rgba(255, 255, 255, 0.05)' },
+                    ticks: { color: '#64748B', precision: 0 }
+                },
+                x: {
+                    grid: { display: false },
+                    ticks: { color: '#64748B' }
+                }
+            }
+        }
+    });
+
+    // 2. Doughnut Chart: Today's Status
+    const statusCtx = document.getElementById('statusChart').getContext('2d');
+    
+    const presentVal = {{ stats.present_count }};
+    const lateVal = {{ stats.late_count }};
+    const absentVal = {{ stats.absent_count }};
+    
+    new Chart(statusCtx, {
+        type: 'doughnut',
+        data: {
+            labels: ['Present', 'Late', 'Absent'],
+            datasets: [{
+                data: (presentVal === 0 && lateVal === 0 && absentVal === 0) ? [0, 0, 1] : [presentVal - lateVal, lateVal, absentVal],
+                backgroundColor: ['#10B981', '#F59E0B', '#EF4444'],
+                borderWidth: 0,
+                hoverOffset: 4
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+                legend: {
+                    position: 'bottom',
+                    labels: { color: '#E2E8F0', boxWidth: 12, font: { family: 'Inter', size: 11 } }
+                }
+            },
+            cutout: '70%'
+        }
+    });
+</script>
+{% endblock %}

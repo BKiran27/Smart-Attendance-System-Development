@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+
+{% block title %}Logs - Smart Attendance System{% endblock %}
+{% block page_title %}Historic Attendance Logs{% endblock %}
+
+{% block content %}
+<div class="card" style="margin-bottom: 25px;">
+    <div style="display: flex; flex-wrap: wrap; gap: 15px; justify-content: space-between; align-items: center;">
+        <!-- Filters panel -->
+        <form action="{{ url_for('logs') }}" method="GET" style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap;">
+            <div class="form-group" style="margin-bottom: 0; flex-direction: row; align-items: center;">
+                <label for="date-filter" style="font-size: 13px; font-weight: 600; white-space: nowrap;">Filter Date:</label>
+                <input type="date" id="date-filter" name="date" class="form-control" style="width: 160px; padding: 6px 12px;" value="{{ selected_date }}">
+            </div>
+            
+            <button type="submit" class="btn btn-primary" style="padding: 7px 15px;">
+                <i class="fa-solid fa-filter"></i> Apply Filter
+            </button>
+            <a href="{{ url_for('logs') }}" class="btn btn-secondary" style="padding: 7px 15px;">
+                Clear
+            </a>
+        </form>
+        
+        <!-- Export options -->
+        <div style="display: flex; gap: 10px;">
+            <a href="{{ url_for('export_logs', format='excel', date=selected_date) }}" class="btn btn-secondary" style="background-color: rgba(16, 185, 129, 0.05); border-color: rgba(16, 185, 129, 0.2); color: var(--success);">
+                <i class="fa-solid fa-file-excel"></i> Export Excel
+            </a>
+            <a href="{{ url_for('export_logs', format='csv', date=selected_date) }}" class="btn btn-secondary" style="background-color: rgba(31, 106, 165, 0.05); border-color: rgba(31, 106, 165, 0.2); color: var(--primary);">
+                <i class="fa-solid fa-file-csv"></i> Export CSV
+            </a>
+        </div>
+    </div>
+</div>
+
+<!-- Logs list -->
+<div class="card">
+    <div class="table-responsive">
+        {% if logs %}
+            <table class="attendance-table">
+                <thead>
+                    <tr>
+                        <th>Date</th>
+                        <th>Student ID</th>
+                        <th>Full Name</th>
+                        <th>Department</th>
+                        <th>Check-In</th>
+                        <th>Check-Out</th>
+                        <th>Method</th>
+                        <th>Status</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for l in logs %}
+                        <tr>
+                            <td><strong>{{ l.date }}</strong></td>
+                            <td>{{ l.student_id }}</td>
+                            <td>{{ l.name }}</td>
+                            <td>{{ l.department }}</td>
+                            <td><i class="fa-regular fa-clock text-muted"></i> {{ l.check_in }}</td>
+                            <td>
+                                {% if l.check_out %}
+                                    <i class="fa-regular fa-clock text-muted"></i> {{ l.check_out }}
+                                {% else %}
+                                    <span style="color: var(--text-muted); font-style: italic;">-- : -- : --</span>
+                                {% endif %}
+                            </td>
+                            <td>
+                                <span style="font-size: 11px; font-weight: 500;">
+                                    {% if l.method == 'Face' %}
+                                        <i class="fa-solid fa-face-smile" style="color: var(--primary)"></i> Face ID
+                                    {% elif l.method == 'Voice' %}
+                                        <i class="fa-solid fa-microphone" style="color: var(--warning)"></i> Voice
+                                    {% elif l.method == 'RFID' %}
+                                        <i class="fa-solid fa-id-card" style="color: var(--secondary)"></i> RFID
+                                    {% else %}
+                                        <i class="fa-solid fa-user-pen" style="color: var(--text-muted)"></i> Manual
+                                    {% endif %}
+                                </span>
+                            </td>
+                            <td>
+                                <span class="badge {% if l.status == 'Present' %}badge-present{% elif l.status == 'Late' %}badge-late{% else %}badge-absent{% endif %}">
+                                    {{ l.status }}
+                                </span>
+                            </td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        {% else %}
+            <p style="text-align: center; color: var(--text-muted); padding: 40px; font-style: italic;">No attendance logs found matching selected criteria.</p>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

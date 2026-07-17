@@ -1,0 +1,130 @@
+{% extends "base.html" %}
+
+{% block title %}Scanner Hub - Smart Attendance{% endblock %}
+{% block page_title %}Verification Scanner Hub{% endblock %}
+
+{% block content %}
+<!-- Multi-Modal Stats Panel -->
+<div class="stats-grid" style="grid-template-columns: 1fr 1fr; margin-bottom: 25px;">
+    <div class="card stat-card" style="padding: 16px 24px;">
+        <div class="stat-icon" style="background-color: rgba(31, 106, 165, 0.15); color: var(--primary);">
+            <i class="fa-solid fa-graduation-cap"></i>
+        </div>
+        <div class="stat-info">
+            <span class="stat-val" id="total-enrolled-lbl">{{ total_enrolled }}</span>
+            <span class="stat-label">Total Roster</span>
+        </div>
+    </div>
+    
+    <div class="card stat-card" style="padding: 16px 24px;">
+        <div class="stat-icon" style="background-color: rgba(16, 185, 129, 0.15); color: var(--success);">
+            <i class="fa-solid fa-circle-check"></i>
+        </div>
+        <div class="stat-info">
+            <span class="stat-val" id="present-today-lbl">{{ present_today }}</span>
+            <span class="stat-label">Checked-In Today</span>
+        </div>
+    </div>
+</div>
+
+<div class="scanner-grid">
+    <!-- Live Webcam Streaming Module -->
+    <div class="card scanner-view">
+        <div class="chart-header" style="width: 100%; margin-bottom: 12px;">
+            <h3 style="font-size: 15px; font-weight: 600;"><i class="fa-solid fa-face-viewfinder text-primary"></i> Live Face Recognition</h3>
+            <span id="camera-status" style="font-size: 12px; color: var(--text-muted); font-weight: 500;">Feed: Off</span>
+        </div>
+        
+        <div class="camera-container">
+            <img id="video-feed" style="display: none;">
+            <div id="video-placeholder" style="position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; color: var(--text-muted); gap: 10px;">
+                <i class="fa-solid fa-video-slash" style="font-size: 40px;"></i>
+                <span style="font-size: 13px;">Webcam stream is offline. Tap Start Camera.</span>
+            </div>
+        </div>
+
+        <div class="scanner-modes">
+            <button type="button" class="mode-btn active" id="btn-face-start" onclick="toggleCamera('start')">
+                <i class="fa-solid fa-circle-play"></i> Start Camera
+            </button>
+            <button type="button" class="mode-btn" id="btn-face-stop" onclick="toggleCamera('stop')">
+                <i class="fa-solid fa-circle-stop"></i> Stop Camera
+            </button>
+        </div>
+    </div>
+
+    <!-- Secondary Modalities (Voice & RFID Simulation) -->
+    <div style="display: flex; flex-direction: column; gap: 24px;">
+        <!-- Voice-based Check-In -->
+        <div class="card" style="padding: 20px;">
+            <h3 style="font-size: 14px; font-weight: 600; font-family: 'Outfit', sans-serif; margin-bottom: 15px; border-bottom: 1px solid var(--border-color); padding-bottom: 8px;">
+                <i class="fa-solid fa-microphone text-warning"></i> Multi-Modal: Voice Check-In
+            </h3>
+            <p style="font-size: 11px; color: var(--text-muted); margin-bottom: 15px; line-height: 1.4;">
+                Click below to turn on the local microphone for 3 seconds. Speak your Student ID clearly to authenticate your voice.
+            </p>
+            <button type="button" class="btn btn-secondary btn-block" style="border-color: rgba(245, 158, 11, 0.3); background-color: rgba(245, 158, 11, 0.02);" onclick="triggerVoiceCheckin()">
+                <i class="fa-solid fa-volume-high"></i> Start Voice Scan
+            </button>
+            <div style="text-align: center; margin-top: 12px;">
+                <span id="voice-status" style="font-size: 12px; font-weight: 600; color: var(--text-muted);">Status: Ready</span>
+            </div>
+        </div>
+
+        <!-- RFID Simulation Card Tapping -->
+        <div class="card" style="padding: 20px;">
+            <h3 style="font-size: 14px; font-weight: 600; font-family: 'Outfit', sans-serif; margin-bottom: 15px; border-bottom: 1px solid var(--border-color); padding-bottom: 8px;">
+                <i class="fa-solid fa-id-card text-secondary"></i> Contactless: RFID Check-In
+            </h3>
+            <p style="font-size: 11px; color: var(--text-muted); margin-bottom: 15px; line-height: 1.4;">
+                Input a card tag ID number below to simulate tapping an RFID card reader.
+            </p>
+            <div style="display: flex; gap: 8px;">
+                <input type="text" id="rfid-input-val" class="form-control" placeholder="e.g. 556677" style="height: 38px;">
+                <button type="button" class="btn btn-primary" style="height: 38px; padding: 0 16px;" onclick="triggerRFIDScan()">
+                    Tap Card
+                </button>
+            </div>
+        </div>
+
+        <!-- Real-Time Console Output logs -->
+        <div class="card log-box" style="flex-grow: 1; padding: 20px;">
+            <h4 class="log-title"><i class="fa-solid fa-terminal text-success"></i> Terminal Output Logs</h4>
+            <div class="console-output" id="console-output">System initialized... Device scanner online.
+</div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    // Overrides standard js methods to manage camera viewports
+    function toggleCamera(action) {
+        const feed = document.getElementById("video-feed");
+        const placeholder = document.getElementById("video-placeholder");
+        const btnStart = document.getElementById("btn-face-start");
+        const btnStop = document.getElementById("btn-face-stop");
+        const status = document.getElementById("camera-status");
+
+        if (action === 'start') {
+            feed.src = "/video_feed";
+            feed.style.display = "block";
+            placeholder.style.display = "none";
+            btnStart.classList.add("active");
+            btnStop.classList.remove("active");
+            status.textContent = "Feed: Active";
+            appendConsoleLog("System: Opening camera device and processing Face ID detections...");
+        } else {
+            feed.src = "";
+            feed.style.display = "none";
+            placeholder.style.display = "flex";
+            btnStart.classList.remove("active");
+            btnStop.classList.add("active");
+            status.textContent = "Feed: Off";
+            appendConsoleLog("System: Closing camera device.");
+            fetch("/stop_camera");
+        }
+    }
+</script>
+{% endblock %}

@@ -1,0 +1,242 @@
+{% extends "base.html" %}
+
+{% block title %}Enroll Student - Smart Attendance{% endblock %}
+{% block page_title %}Enroll Student Profile{% endblock %}
+
+{% block content %}
+<div class="people-grid">
+    <!-- Enrollment Forms Card -->
+    <div class="card" style="display: flex; flex-direction: column; gap: 24px;">
+        <h3 style="font-family: 'Outfit', sans-serif; font-size: 16px; font-weight: 700; border-bottom: 1px solid var(--border-color); padding-bottom: 12px;">
+            <i class="fa-solid fa-user-plus text-primary"></i> Demographic Details
+        </h3>
+        
+        <form id="enrollment-form" action="{{ url_for('enroll_student_route') }}" method="POST" enctype="multipart/form-data">
+            <div class="form-group">
+                <label for="enroll-id">Student ID / Unique Roll No.</label>
+                <input type="text" id="enroll-id" name="student_id" class="form-control" placeholder="e.g. CS2026-004" required>
+            </div>
+            
+            <div class="form-group">
+                <label for="enroll-name">Full Name</label>
+                <input type="text" id="enroll-name" name="name" class="form-control" placeholder="e.g. Basavaraj S" required>
+            </div>
+            
+            <div class="form-group">
+                <label for="enroll-dept">Department / Class Section</label>
+                <select id="enroll-dept" name="department" class="form-control select-control" required>
+                    <option value="Computer Science">Computer Science & Eng</option>
+                    <option value="Information Tech">Information Technology</option>
+                    <option value="Electrical Eng">Electrical Engineering</option>
+                    <option value="Electronics Eng">Electronics Engineering</option>
+                    <option value="Mechanical Eng">Mechanical Engineering</option>
+                </select>
+            </div>
+
+            <div style="margin: 24px 0; border-top: 1px solid var(--border-color); padding-top: 15px;">
+                <h4 style="font-size: 13px; font-weight: 600; margin-bottom: 10px;"><i class="fa-solid fa-microphone text-warning"></i> Voice Authentication (Multi-Modal)</h4>
+                <button type="button" class="btn btn-secondary btn-block" onclick="openModal('voice-modal')">
+                    <i class="fa-solid fa-waveform-lines"></i> Setup Biometric Voiceprint
+                </button>
+            </div>
+
+            <div style="margin: 24px 0; border-top: 1px solid var(--border-color); padding-top: 15px;">
+                <h4 style="font-size: 13px; font-weight: 600; margin-bottom: 10px;"><i class="fa-solid fa-id-card text-secondary"></i> RFID Tag Pairing</h4>
+                <div style="display: flex; gap: 10px;">
+                    <input type="text" id="enroll-rfid" name="rfid_tag" class="form-control" placeholder="RFID Tag UID (Optional)">
+                </div>
+            </div>
+
+            <!-- Face enrollment checkbox -->
+            <div style="display: flex; align-items: center; gap: 8px; margin: 15px 0;">
+                <input type="checkbox" id="append-biometrics" name="append_biometrics" value="true">
+                <label for="append-biometrics" style="font-size: 12px; color: var(--text-muted); cursor: pointer;">Add as additional face sample (Multi-sample accuracy)</label>
+            </div>
+            
+            <!-- Hide actual submit button. Triggering via JS capture or form file upload -->
+            <div style="display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--border-color); padding-top: 20px;">
+                <label style="font-size: 12px; color: var(--text-muted); font-weight: 500;">Option A: Choose image file from disk (Gallery Upload)</label>
+                <input type="file" name="gallery_file" id="gallery-file-input" class="form-control" accept=".jpg,.jpeg,.png" style="padding: 6px 12px;">
+                
+                <button type="submit" class="btn btn-primary btn-block" style="margin-top: 10px;">
+                    <i class="fa-solid fa-cloud-arrow-up"></i> Upload & Enroll Profile
+                </button>
+            </div>
+        </form>
+    </div>
+
+    <!-- Webcam Capture Option B Panel -->
+    <div class="card" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px;">
+        <h3 style="align-self: flex-start; font-family: 'Outfit', sans-serif; font-size: 16px; font-weight: 700; width: 100%; border-bottom: 1px solid var(--border-color); padding-bottom: 12px; margin-bottom: 10px;">
+            <i class="fa-solid fa-camera text-primary"></i> Option B: Register via Live Webcam
+        </h3>
+
+        <!-- Camera frame viewport -->
+        <div style="width: 100%; max-width: 380px; aspect-ratio: 4/3; background-color: #000; border-radius: 8px; border: 1px solid var(--border-color); overflow: hidden; position: relative;">
+            <video id="enroll-client-video" style="width: 100%; height: 100%; object-fit: cover; display: none;" autoplay playsinline muted></video>
+            <canvas id="enroll-client-canvas" style="width: 100%; height: 100%; object-fit: cover; display: none;"></canvas>
+            <div id="enroll-cam-placeholder" style="position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; color: var(--text-muted); gap: 10px;">
+                <i class="fa-solid fa-video-slash" style="font-size: 32px;"></i>
+                <span style="font-size: 12px;">Camera Feed is Offline</span>
+            </div>
+        </div>
+
+        <div style="display: flex; gap: 10px; width: 100%; max-width: 380px;">
+            <button type="button" class="btn btn-secondary" style="flex: 1;" onclick="startEnrollCamera()">
+                <i class="fa-solid fa-play"></i> Start Feed
+            </button>
+            <button type="button" class="btn btn-secondary" style="flex: 1;" onclick="stopEnrollCamera()">
+                <i class="fa-solid fa-stop"></i> Stop Feed
+            </button>
+        </div>
+
+        <button type="button" class="btn btn-primary btn-block" style="max-width: 380px; background-color: var(--success); box-shadow: 0 4px 10px rgba(16, 185, 129, 0.25);" onclick="captureWebcamEnroll()">
+            <i class="fa-solid fa-expand"></i> Capture Face & Enroll
+        </button>
+    </div>
+</div>
+
+<!-- Modal Dialog: Setup Voiceprint -->
+<div class="modal" id="voice-modal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h3>🎙️ Enroll Biometric Voiceprint</h3>
+            <span class="modal-close" onclick="closeModal('voice-modal')">&times;</span>
+        </div>
+        <p style="font-size: 12px; color: var(--text-muted); margin-bottom: 20px; line-height: 1.5;">
+            We will record 3 audio voice samples (3 seconds each) from the local machine's microphone to compile your voiceprint. Please speak your Student ID clearly when recording.
+        </p>
+
+        <div style="display: flex; flex-direction: column; gap: 12px; margin-bottom: 24px;">
+            <div style="display: flex; align-items: center; justify-content: space-between; padding: 10px; border: 1px solid var(--border-color); border-radius: 6px; background-color: rgba(255,255,255,0.01);">
+                <span style="font-size: 13px; font-weight: 500;">Sample 1 (ID Statement)</span>
+                <button type="button" id="btn-sample-1" class="btn btn-primary" style="padding: 6px 12px; font-size: 11px;" onclick="triggerVoiceEnroll(1)">Record</button>
+                <span id="status-sample-1" style="font-size: 11px; color: var(--text-muted);">Ready</span>
+            </div>
+            
+            <div style="display: flex; align-items: center; justify-content: space-between; padding: 10px; border: 1px solid var(--border-color); border-radius: 6px; background-color: rgba(255,255,255,0.01);">
+                <span style="font-size: 13px; font-weight: 500;">Sample 2 (ID Confirmation)</span>
+                <button type="button" id="btn-sample-2" class="btn btn-primary" style="padding: 6px 12px; font-size: 11px;" onclick="triggerVoiceEnroll(2)">Record</button>
+                <span id="status-sample-2" style="font-size: 11px; color: var(--text-muted);">Ready</span>
+            </div>
+            
+            <div style="display: flex; align-items: center; justify-content: space-between; padding: 10px; border: 1px solid var(--border-color); border-radius: 6px; background-color: rgba(255,255,255,0.01);">
+                <span style="font-size: 13px; font-weight: 500;">Sample 3 (ID Verification)</span>
+                <button type="button" id="btn-sample-3" class="btn btn-primary" style="padding: 6px 12px; font-size: 11px;" onclick="triggerVoiceEnroll(3)">Record</button>
+                <span id="status-sample-3" style="font-size: 11px; color: var(--text-muted);">Ready</span>
+            </div>
+        </div>
+
+        <div style="text-align: center; border-top: 1px solid var(--border-color); padding-top: 15px;">
+            <div id="voice-enroll-final-status" style="font-size: 12px; font-weight: 600; color: var(--text-muted);">
+                Waiting for recording samples...
+            </div>
+            <button type="button" class="btn btn-secondary" style="margin-top: 15px;" onclick="closeModal('voice-modal')">Close Setup</button>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    let videoStream = null;
+
+    async function startEnrollCamera() {
+        const video = document.getElementById("enroll-client-video");
+        const canvas = document.getElementById("enroll-client-canvas");
+        const placeholder = document.getElementById("enroll-cam-placeholder");
+        
+        try {
+            videoStream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 } });
+            video.srcObject = videoStream;
+            video.play();
+            video.style.display = "block";
+            canvas.style.display = "none";
+            placeholder.style.display = "none";
+        } catch (err) {
+            console.error("Error accessing camera: ", err);
+            alert("Could not access client webcam. Make sure camera permissions are enabled.");
+        }
+    }
+
+    function stopEnrollCamera() {
+        if (videoStream) {
+            videoStream.getTracks().forEach(track => track.stop());
+            videoStream = null;
+        }
+        const video = document.getElementById("enroll-client-video");
+        const canvas = document.getElementById("enroll-client-canvas");
+        const placeholder = document.getElementById("enroll-cam-placeholder");
+        video.srcObject = null;
+        video.style.display = "none";
+        canvas.style.display = "none";
+        placeholder.style.display = "flex";
+    }
+
+    function captureWebcamEnroll() {
+        const studentId = document.getElementById("enroll-id").value.trim();
+        const name = document.getElementById("enroll-name").value.trim();
+        const dept = document.getElementById("enroll-dept").value;
+        const append = document.getElementById("append-biometrics").checked;
+        const rfid = document.getElementById("enroll-rfid").value.trim();
+        
+        const video = document.getElementById("enroll-client-video");
+        const canvas = document.getElementById("enroll-client-canvas");
+        
+        if (!studentId || !name) {
+            alert("Please complete the Student ID and Full Name fields before capturing!");
+            return;
+        }
+
+        if (!videoStream) {
+            alert("Webcam feed is not active. Click 'Start Feed' first.");
+            return;
+        }
+        
+        // Capture frame to canvas
+        const ctx = canvas.getContext("2d");
+        canvas.width = video.videoWidth || 640;
+        canvas.height = video.videoHeight || 480;
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        
+        // Show snapshot, hide live stream
+        canvas.style.display = "block";
+        video.style.display = "none";
+        
+        // Extract base64 image data url
+        const imgData = canvas.toDataURL("image/jpeg");
+        
+        fetch("/capture_and_enroll_webcam", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                student_id: studentId,
+                name: name,
+                department: dept,
+                append: append,
+                rfid_tag: rfid,
+                image_data: imgData
+            })
+        })
+        .then(response => response.json())
+        .then(data => {
+            alert(data.message);
+            if (data.success) {
+                stopEnrollCamera();
+                window.location.href = "{{ url_for('people') }}";
+            } else {
+                // Re-enable video if enrollment failed
+                canvas.style.display = "none";
+                video.style.display = "block";
+            }
+        })
+        .catch(err => {
+            console.error(err);
+            alert("Capture request failed.");
+            // Re-enable video
+            canvas.style.display = "none";
+            video.style.display = "block";
+        });
+    }
+</script>
+{% endblock %}
