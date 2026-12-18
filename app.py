@@ -94,6 +94,8 @@ os.makedirs(TEMP_VOICE_DIR, exist_ok=True)
 
 # Initialize database on module load (required for Gunicorn / WSGI deployments)
 db.init_db()
+if os.environ.get("ADMIN_USERNAME") and os.environ.get("ADMIN_PASSWORD"):
+    db.create_admin_account(os.environ["ADMIN_USERNAME"], os.environ["ADMIN_PASSWORD"])
 
 class Account(UserMixin):
     def __init__(self, row):

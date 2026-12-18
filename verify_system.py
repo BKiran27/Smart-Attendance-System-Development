@@ -36,10 +36,12 @@ def run_tests():
         # 1. Initialize DB & Admin Session check
         print("[1/7] Initializing database & Admin credentials...")
         db.init_db(db_path=db_path)
+        created, msg = db.create_admin_account("admin", "TestPass123!", db_path=db_path)
+        assert created, f"Admin account creation failed: {msg}"
         admin = db.get_account_by_username("admin", db_path=db_path)
         assert admin is not None, "Admin account was not seeded"
-        assert check_password_hash(admin['password_hash'], "admin123"), "Password hash verification failed"
-        print(" -> Success: SQLite tables created and admin credentials seeded.")
+        assert check_password_hash(admin['password_hash'], "TestPass123!"), "Password hash verification failed"
+        print(" -> Success: SQLite tables created and admin credentials verified.")
         
         # 2. Multi-Sample Face Enrollment
         print("[2/7] Enrolling student face embeddings...")
