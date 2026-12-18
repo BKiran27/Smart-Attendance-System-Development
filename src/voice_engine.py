@@ -1,6 +1,5 @@
 import os
 import numpy as np
-import sounddevice as sd
 from scipy.io import wavfile
 import speech_recognition as sr
 
@@ -16,6 +15,8 @@ def record_audio(duration, filename, fs=16000):
     and saves to a 16-bit PCM WAV file.
     """
     try:
+        import sounddevice as sd
+
         print(f"Recording {duration}s to {filename}...")
         # Record mono int16 audio
         recording = sd.rec(int(duration * fs), samplerate=fs, channels=1, dtype='int16')

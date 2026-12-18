@@ -1,5 +1,15 @@
 // static/js/dashboard.js
 
+function secureFetch(input, init = {}) {
+    const headers = new Headers(init.headers || {});
+    const method = (init.method || "GET").toUpperCase();
+    if (!["GET", "HEAD", "OPTIONS"].includes(method)) {
+        const token = document.querySelector('meta[name="csrf-token"]')?.content;
+        if (token) headers.set("X-CSRF-Token", token);
+    }
+    return fetch(input, { ...init, headers });
+}
+
 // Active Scanner camera control
 let streamActive = false;
 
@@ -21,7 +31,7 @@ function toggleCamera(action) {
             camStatus.textContent = "Feed: Off";
             streamActive = false;
             // Call server to release camera resource
-            fetch("/stop_camera");
+            secureFetch("/stop_camera", { method: "POST" });
         }
     }
 }
@@ -36,7 +46,7 @@ function triggerVoiceCheckin() {
     
     appendConsoleLog("System: Starting microphone check-in session (3 seconds)...");
     
-    fetch("/voice_feed", { method: "POST" })
+    secureFetch("/voice_feed", { method: "POST" })
         .then(response => response.json())
         .then(data => {
             if (data.success) {
@@ -73,7 +83,7 @@ function triggerVoiceEnroll(sampleNum) {
     status.textContent = "🎙️ Recording...";
     status.style.color = "#F59E0B";
     
-    fetch("/voice_enroll_sample", {
+    secureFetch("/voice_enroll_sample", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ student_id: studentId, sample_num: sampleNum })
@@ -110,7 +120,7 @@ function checkVoiceEnrollComplete(studentId) {
         finalStatus.textContent = "Processing and averaging voiceprint...";
         finalStatus.style.color = "#F59E0B";
         
-        fetch("/voice_enroll_compile", {
+        secureFetch("/voice_enroll_compile", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ student_id: studentId })
@@ -132,18 +142,19 @@ function checkVoiceEnrollComplete(studentId) {
 function triggerRFIDScan() {
     const rfidInput = document.getElementById("rfid-input-val");
     const tag = rfidInput.value.trim();
+    const action = document.getElementById("rfid-action").value;
     
     if (!tag) {
         alert("Please enter a card tag number to scan.");
         return;
     }
     
-    appendConsoleLog(`System: Tapping RFID Card [Tag: ${tag}]...`);
+    appendConsoleLog(`System: RFID ${action} for card [Tag: ${tag}]...`);
     
-    fetch("/rfid_feed", {
+    secureFetch("/rfid_feed", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ rfid_tag: tag })
+        body: JSON.stringify({ rfid_tag: tag, action })
     })
     .then(response => response.json())
     .then(data => {
@@ -169,7 +180,7 @@ function selectStudentProfile(studentId) {
     if (selectedCard) selectedCard.classList.add("active");
     
     // Load student data details
-    fetch(`/student_profile_details/${studentId}`)
+    secureFetch(`/student_profile_details/${encodeURIComponent(studentId)}`)
         .then(response => response.json())
         .then(data => {
             if (data.success) {
@@ -223,13 +234,20 @@ function selectStudentProfile(studentId) {
                 historyBox.innerHTML = "";
                 if (data.stats.history.length > 0) {
                     data.stats.history.forEach(h => {
-                        const icon = h.status === "Absent" ? "✗" : "✓";
-                        const checkOutStr = h.check_out ? ` | Out: ${h.check_out}` : "";
                         const item = document.createElement("div");
                         item.className = "log-item";
                         item.style.padding = "6px 0";
                         item.style.borderBottom = "1px solid rgba(255,255,255,0.03)";
-                        item.innerHTML = `<span style="color: ${h.status === 'Absent' ? '#EF4444' : '#10B981'}">${icon}</span> <strong>${h.date}</strong> - In: ${h.check_in}${checkOutStr} [${h.method}] <span class="badge ${h.status === 'Present' ? 'badge-present' : h.status === 'Late' ? 'badge-late' : 'badge-absent'}">${h.status}</span>`;
+                        const statusClass = {
+                            Present: "badge-present",
+                            Late: "badge-late",
+                            Absent: "badge-absent"
+                        }[h.status] || "badge-absent";
+                        item.textContent = `${h.status === "Absent" ? "✗" : "✓"} ${h.date} - In: ${h.check_in || "—"}${h.check_out ? ` | Out: ${h.check_out}` : ""} [${h.method}] `;
+                        const badge = document.createElement("span");
+                        badge.className = `badge ${statusClass}`;
+                        badge.textContent = h.status;
+                        item.appendChild(badge);
                         historyBox.appendChild(item);
                     });
                 } else {
@@ -254,7 +272,7 @@ function submitManualOverride() {
     
     if (!studentId) return;
     
-    fetch("/manual_override", {
+    secureFetch("/manual_override", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ student_id: studentId, date: date, status: status })
@@ -278,7 +296,7 @@ function submitLinkRFID() {
     
     if (!studentId) return;
     
-    fetch("/link_rfid", {
+    secureFetch("/link_rfid", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ student_id: studentId, rfid_tag: tag })
@@ -299,7 +317,7 @@ function deleteActiveStudent() {
     if (!studentId) return;
     
     if (confirm(`Are you sure you want to permanently delete student profile ${studentId}?\nThis will erase all facial embeddings, voice prints, and attendance records.`)) {
-        fetch(`/delete_student/${studentId}`, { method: "POST" })
+        secureFetch(`/delete_student/${encodeURIComponent(studentId)}`, { method: "POST" })
             .then(response => response.json())
             .then(data => {
                 alert(data.message);
@@ -312,7 +330,7 @@ function deleteActiveStudent() {
 
 // Helper: refresh stats panel in scanner view
 function refreshStats() {
-    fetch("/dashboard_stats_json")
+    secureFetch("/dashboard_stats_json")
         .then(response => response.json())
         .then(data => {
             if (data.success) {

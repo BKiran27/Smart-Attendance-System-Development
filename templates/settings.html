@@ -12,6 +12,7 @@
         </h3>
         
         <form action="{{ url_for('save_settings') }}" method="POST">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <!-- Late arrival threshold -->
             <div class="form-group">
                 <label for="late_cutoff_time">Late Arrival Cutoff Time (HH:MM)</label>
@@ -56,12 +57,14 @@
         </p>
 
         <form action="{{ url_for('wipe_attendance_data') }}" method="POST" onsubmit="return confirm('WIPE ATTENDANCE DATA:\nAre you sure you want to delete ALL logs and check-in records? This action CANNOT be undone.');">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <button type="submit" class="btn btn-secondary btn-block" style="color: var(--warning); border-color: rgba(245, 158, 11, 0.2);">
                 <i class="fa-solid fa-broom"></i> Wipe Attendance Records
             </button>
         </form>
         
         <form action="{{ url_for('wipe_system_database') }}" method="POST" onsubmit="return confirm('FULL DATABASE RESET:\nAre you sure you want to reset the database? This deletes ALL student profiles, biometrics, logs, and settings.');">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <button type="submit" class="btn btn-danger btn-block">
                 <i class="fa-solid fa-skull-crossbones"></i> Full Factory Reset
             </button>
