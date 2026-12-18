@@ -1,9 +1,5 @@
 import os
 import numpy as np
-try:
-    import sounddevice as sd
-except Exception:
-    sd = None
 from scipy.io import wavfile
 import speech_recognition as sr
 
@@ -18,10 +14,9 @@ def record_audio(duration, filename, fs=16000):
     Records mono audio from the system microphone using sounddevice
     and saves to a 16-bit PCM WAV file.
     """
-    if sd is None:
-        print("Error recording audio: sounddevice / PortAudio is not available in this environment.")
-        return False
     try:
+        import sounddevice as sd
+
         print(f"Recording {duration}s to {filename}...")
         # Record mono int16 audio
         recording = sd.rec(int(duration * fs), samplerate=fs, channels=1, dtype='int16')

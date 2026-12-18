@@ -188,10 +188,13 @@ header.top-navbar {
     text-decoration: none;
     font-size: 13px;
     font-weight: 600;
+    font-family: inherit;
+    background: transparent;
     border: 1px solid rgba(244, 63, 94, 0.2);
     padding: 6px 12px;
     border-radius: 6px;
     transition: all 0.2s ease;
+    cursor: pointer;
 }
 
 .logout-btn:hover {

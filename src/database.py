@@ -2,9 +2,12 @@ import os
 import sqlite3
 import numpy as np
 from datetime import datetime
-from werkzeug.security import generate_password_hash
+from werkzeug.security import check_password_hash, generate_password_hash
 
 def get_default_db_path():
+    configured_path = os.environ.get("ATTENDANCE_DB_PATH")
+    if configured_path:
+        return os.path.abspath(configured_path)
     project_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     data_dir = os.path.join(project_root, "data")
     os.makedirs(data_dir, exist_ok=True)
@@ -13,6 +16,7 @@ def get_default_db_path():
 def init_db(db_path=None):
     if db_path is None:
         db_path = get_default_db_path()
+    os.makedirs(os.path.dirname(os.path.abspath(db_path)), exist_ok=True)
         
     conn = sqlite3.connect(db_path)
     # Enable dict factory for named columns lookup
@@ -30,13 +34,14 @@ def init_db(db_path=None):
         if 'voice_enrolled' not in student_cols:
             cursor.execute("ALTER TABLE students ADD COLUMN voice_enrolled INTEGER DEFAULT 0")
             
-    # Check if attendance table exists and has old 'timestamp' column - drop to rebuild
+    legacy_attendance = False
     cursor.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='attendance'")
     if cursor.fetchone():
         cursor.execute("PRAGMA table_info(attendance)")
         attendance_cols = [row['name'] for row in cursor.fetchall()]
         if 'timestamp' in attendance_cols:
-            cursor.execute("DROP TABLE attendance")
+            cursor.execute("ALTER TABLE attendance RENAME TO attendance_legacy_v1")
+            legacy_attendance = True
 
     # 1. Create students table
     cursor.execute("""
@@ -65,6 +70,19 @@ def init_db(db_path=None):
             UNIQUE(student_id, date)
         )
     """)
+
+    if legacy_attendance:
+        cursor.execute("PRAGMA table_info(attendance_legacy_v1)")
+        legacy_cols = {row["name"] for row in cursor.fetchall()}
+        status_value = "status" if "status" in legacy_cols else "'Present'"
+        cursor.execute(f"""
+            INSERT OR IGNORE INTO attendance (student_id, date, check_in, method, status)
+            SELECT student_id, date(timestamp), time(timestamp), 'Legacy', {status_value}
+            FROM attendance_legacy_v1
+            WHERE student_id IS NOT NULL AND date(timestamp) IS NOT NULL
+            ORDER BY timestamp
+        """)
+        cursor.execute("DROP TABLE attendance_legacy_v1")
     
     # 3. Create admin accounts table
     cursor.execute("""
@@ -87,11 +105,11 @@ def init_db(db_path=None):
     cursor.execute("INSERT OR IGNORE INTO settings (key, value) VALUES ('late_cutoff_time', '09:30')")
     cursor.execute("INSERT OR IGNORE INTO settings (key, value) VALUES ('confidence_threshold', '0.383')")
     
-    # Seed default administrator account if none exists
-    cursor.execute("SELECT id FROM accounts WHERE username = 'admin'")
-    if not cursor.fetchone():
-        hashed_password = generate_password_hash("admin123")
-        cursor.execute("INSERT INTO accounts (username, password_hash) VALUES ('admin', ?)", (hashed_password,))
+    # Remove the legacy, publicly documented default credential if it is still active.
+    cursor.execute("SELECT id, password_hash FROM accounts")
+    for account in cursor.fetchall():
+        if check_password_hash(account["password_hash"], "admin123"):
+            cursor.execute("DELETE FROM accounts WHERE id = ?", (account["id"],))
         
     conn.commit()
     conn.close()
@@ -99,11 +117,35 @@ def init_db(db_path=None):
 def get_connection(db_path=None):
     if db_path is None:
         db_path = get_default_db_path()
-    conn = sqlite3.connect(db_path)
+    os.makedirs(os.path.dirname(os.path.abspath(db_path)), exist_ok=True)
+    conn = sqlite3.connect(db_path, timeout=10)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("PRAGMA busy_timeout = 10000")
     return conn
 
 # ---------- Admin Account Operations ----------
+def create_admin_account(username, password, db_path=None):
+    username = username.strip()
+    if not username:
+        return False, "Username is required."
+    if len(password) < 12:
+        return False, "Administrator passwords must be at least 12 characters."
+
+    conn = get_connection(db_path)
+    try:
+        conn.execute(
+            "INSERT INTO accounts (username, password_hash) VALUES (?, ?)",
+            (username, generate_password_hash(password)),
+        )
+        conn.commit()
+        return True, "Administrator account created."
+    except sqlite3.IntegrityError:
+        return False, "That username already exists."
+    finally:
+        conn.close()
+
+
 def get_account_by_username(username, db_path=None):
     conn = get_connection(db_path)
     cursor = conn.cursor()
@@ -237,57 +279,83 @@ def get_enrolled_students(db_path=None):
 # ---------- Attendance Operations ----------
 def log_attendance(student_id, method, db_path=None):
     """
-    1st scan -> check_in.
-    2nd scan -> check_out.
-    Double check cutoff time to determine if present or late.
+    Record one check-in per student and date. Repeated scans are idempotent;
+    check-out must be an explicit operation rather than a side effect of a scan.
     """
     conn = get_connection(db_path)
     cursor = conn.cursor()
-    
-    # Verify student exists
-    cursor.execute("SELECT name FROM students WHERE student_id = ?", (student_id,))
-    student = cursor.fetchone()
-    if not student:
-        conn.close()
-        return False, "Student not enrolled"
-        
-    name = student['name']
-    
-    # Get current date & time local strings
-    date_today = datetime.now().strftime("%Y-%m-%d")
-    time_now = datetime.now().strftime("%H:%M:%S")
-    
-    # Check if there is already a record for today
-    cursor.execute("SELECT * FROM attendance WHERE student_id = ? AND date = ?", (student_id, date_today))
-    record = cursor.fetchone()
-    
-    if record:
-        # Check-in already exists. Let's record check-out if not already set.
-        if record['check_out']:
-            conn.close()
-            return False, f"Attendance complete. {name} checked in at {record['check_in']} and out at {record['check_out']} today."
-            
-        # Log check-out
-        cursor.execute("UPDATE attendance SET check_out = ? WHERE id = ?", (time_now, record['id']))
-        conn.commit()
-        conn.close()
-        return True, f"Check-Out Success: {name} checked out at {time_now}."
-        
-    else:
-        # No check-in record yet. Register check-in!
-        # Check late cutoff
-        cutoff_time_str = get_setting("late_cutoff_time", "09:30", db_path)
-        status = "Late" if time_now > f"{cutoff_time_str}:00" else "Present"
-        
+    try:
+        cursor.execute("BEGIN IMMEDIATE")
+        cursor.execute("SELECT name FROM students WHERE student_id = ?", (student_id,))
+        student = cursor.fetchone()
+        if not student:
+            conn.rollback()
+            return False, "Student not enrolled."
+
+        now = datetime.now()
+        date_today = now.strftime("%Y-%m-%d")
+        time_now = now.strftime("%H:%M:%S")
+        cursor.execute("SELECT value FROM settings WHERE key = 'late_cutoff_time'")
+        setting = cursor.fetchone()
+        cutoff_time = setting["value"] if setting else "09:30"
+        status = "Late" if time_now > f"{cutoff_time}:00" else "Present"
+
         cursor.execute("""
-            INSERT INTO attendance (student_id, date, check_in, method, status)
+            INSERT OR IGNORE INTO attendance (student_id, date, check_in, method, status)
             VALUES (?, ?, ?, ?, ?)
         """, (student_id, date_today, time_now, method, status))
+        if cursor.rowcount == 0:
+            conn.rollback()
+            return False, f"{student['name']} already has an attendance record for today."
+
         conn.commit()
+        return True, f"Check-In Success: {student['name']} checked in at {time_now} (Status: {status})."
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
         conn.close()
-        return True, f"Check-In Success: {name} checked in at {time_now} (Status: {status})."
+
+
+def log_checkout(student_id, db_path=None):
+    conn = get_connection(db_path)
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        date_today = datetime.now().strftime("%Y-%m-%d")
+        time_now = datetime.now().strftime("%H:%M:%S")
+        cursor = conn.execute(
+            "SELECT check_out FROM attendance WHERE student_id = ? AND date = ?",
+            (student_id, date_today),
+        )
+        record = cursor.fetchone()
+        if not record:
+            conn.rollback()
+            return False, "No check-in record exists for today."
+        if record["check_out"]:
+            conn.rollback()
+            return False, "A check-out has already been recorded for today."
+
+        conn.execute(
+            "UPDATE attendance SET check_out = ? WHERE student_id = ? AND date = ?",
+            (time_now, student_id, date_today),
+        )
+        conn.commit()
+        return True, f"Check-out recorded at {time_now}."
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
 
 def manual_attendance_override(student_id, date_str, status, db_path=None):
+    if status not in {"Present", "Late", "Absent"}:
+        return False, "Invalid attendance status."
+    try:
+        datetime.strptime(date_str, "%Y-%m-%d")
+    except (TypeError, ValueError):
+        return False, "Date must use YYYY-MM-DD format."
+
     conn = get_connection(db_path)
     cursor = conn.cursor()
     

@@ -15,7 +15,7 @@ A full-stack, privacy-first **Multi-Modal Smart Attendance System** built with *
 >
 > **Demo Admin Credentials:**
 > - **Username:** `admin`
-> - **Password:** `admin123`
+> - **Password:** `admin123` *(or your configured `ADMIN_PASSWORD`)*
 
 ---
 
@@ -30,7 +30,7 @@ A full-stack, privacy-first **Multi-Modal Smart Attendance System** built with *
   - **Browser Live Webcam (HTML5 `getUserMedia`)**: Capture snapshots directly in the browser without locking server camera resources.
   - **Gallery Photo Upload**: Upload existing student photos from disk with automatic single-face validation.
 - **Acoustic Voice Biometrics**:
-  - Records 3 voice samples, extracts normalized **20-band log-spaced FFT spectrogram fingerprints**, and verifies speakers via Cosine Similarity + Google Web Speech transcription.
+  - Records 3 voice samples, extracts normalized **20-band log-spaced FFT spectrogram fingerprints**, and verifies speakers via Cosine Similarity + Google Web Speech transcription (enabled via `ENABLE_VOICE_FEATURES=true` when host audio hardware is available).
 - **Contactless RFID Card Integration**:
   - Map unique RFID serial tags to student profiles with duplicate-tag protection and an interactive RFID tap simulator.
 - **Intelligent Check-In / Check-Out Engine**:
@@ -70,7 +70,7 @@ A full-stack, privacy-first **Multi-Modal Smart Attendance System** built with *
 
 - **No Raw Face Photos Stored**: Uploaded or captured images are processed in memory/temp storage to compute 128-D `float32` mathematical embeddings, then immediately discarded.
 - **Right to Erasure**: Deleting a student profile cascades across attendance logs and deletes stored `.npy` voiceprints.
-- **Protected Admin Portal**: All routes are secured behind `Flask-Login` session authentication and hashed password storage (`werkzeug.security`).
+- **Hardened Session & CSRF Protection**: Secured behind `Flask-Login`, `HttpOnly` / `SameSite=Lax` cookies, CSRF tokens, and hashed password storage (`werkzeug.security`).
 
 ---
 
@@ -135,7 +135,10 @@ This repository includes a production `Procfile` configured for Gunicorn:
 web: gunicorn app:app --bind 0.0.0.0:$PORT --workers 1 --threads 4 --timeout 120
 ```
 
-Set an optional `SECRET_KEY` environment variable in production for session security.
+Environment variables supported in production:
+- `APP_ENV=production`
+- `SECRET_KEY=<your-random-secret>` *(required when `APP_ENV=production`)*
+- `ENABLE_VOICE_FEATURES=false` *(recommended on headless cloud containers without audio hardware)*
 
 ---
 
