@@ -4,8 +4,7 @@
 
 **Multi-Modal Biometric Attendance Platform — Face Recognition (YuNet + SFace), Voice FFT Biometrics, Contactless RFID & Live Analytics**
 
-[![Live GitHub Pages](https://img.shields.io/badge/Live%20Web%20Portal-GitHub%20Pages-14B8A6?style=for-the-badge&logo=github&logoColor=white)](https://bkiran27.github.io/Smart-Attendance-System-Development/)
-[![Deploy to Render](https://img.shields.io/badge/Deploy%20Full%20Backend-Render-46E3B7?style=for-the-badge&logo=render&logoColor=black)](https://render.com/deploy?repo=https://github.com/BKiran27/Smart-Attendance-System-Development)
+[![Live Web Portal](https://img.shields.io/badge/Live%20Web%20Portal-GitHub%20Pages-14B8A6?style=for-the-badge&logo=github&logoColor=white)](https://bkiran27.github.io/Smart-Attendance-System-Development/)
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
 [![Flask](https://img.shields.io/badge/Flask-3.0%2B-000000?style=for-the-badge&logo=flask&logoColor=white)](https://flask.palletsprojects.com/)
 [![OpenCV](https://img.shields.io/badge/OpenCV-YuNet%20%2B%20SFace-5C3EE8?style=for-the-badge&logo=opencv&logoColor=white)](https://opencv.org/)
@@ -14,15 +13,10 @@
 
 ---
 
-## Live Working Links
+## Live Demo
 
-- **GitHub Pages Web Portal (Frontend + Browser Webcam + Analytics):**  
-  **[https://bkiran27.github.io/Smart-Attendance-System-Development/](https://bkiran27.github.io/Smart-Attendance-System-Development/)**  
-  *(Served from [`docs/index.html`](docs/index.html) via GitHub Pages — demo login: `admin` / `admin123`)*
-
-- **Full Python/Flask + OpenCV Biometric Backend (1-Click Git Deploy):**  
-  [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/BKiran27/Smart-Attendance-System-Development)  
-  *(Uses [`render.yaml`](render.yaml) + [`Procfile`](Procfile) for Gunicorn + SQLite + YuNet/SFace ONNX inference)*
+- **Live Website:** **[https://bkiran27.github.io/Smart-Attendance-System-Development/](https://bkiran27.github.io/Smart-Attendance-System-Development/)**
+- **Demo Login:** `admin` / `admin123`
 
 ---
 
@@ -63,7 +57,7 @@ Smart-Attendance-System-Development/
 ├── templates/ & static/       # Full Jinja2 dark-mode UI + Chart.js + HTML5 webcam
 ├── docs/index.html            # Self-contained static web portal for GitHub Pages
 ├── .github/workflows/pages.yml# Automated GitHub Pages deployment on push to main
-├── render.yaml & Procfile     # Production Gunicorn deployment config
+├── Procfile                   # Production Gunicorn entrypoint
 └── verify_system.py           # Automated verification suite
 ```
 
