@@ -61,9 +61,13 @@
                 <i class="fa-solid fa-microphone text-warning"></i> Multi-Modal: Voice Check-In
             </h3>
             <p style="font-size: 11px; color: var(--text-muted); margin-bottom: 15px; line-height: 1.4;">
-                Click below to turn on the local microphone for 3 seconds. Speak your Student ID clearly to authenticate your voice.
+                {% if voice_enabled %}
+                Audio is recorded on the server microphone and speech is transcribed by Google Web Speech API. Enable only with appropriate consent.
+                {% else %}
+                Voice scanning is disabled by default because it uses the server microphone and sends audio to Google Web Speech API for transcription.
+                {% endif %}
             </p>
-            <button type="button" class="btn btn-secondary btn-block" style="border-color: rgba(245, 158, 11, 0.3); background-color: rgba(245, 158, 11, 0.02);" onclick="triggerVoiceCheckin()">
+            <button type="button" class="btn btn-secondary btn-block" style="border-color: rgba(245, 158, 11, 0.3); background-color: rgba(245, 158, 11, 0.02);" onclick="triggerVoiceCheckin()" {% if not voice_enabled %}disabled{% endif %}>
                 <i class="fa-solid fa-volume-high"></i> Start Voice Scan
             </button>
             <div style="text-align: center; margin-top: 12px;">
@@ -81,8 +85,12 @@
             </p>
             <div style="display: flex; gap: 8px;">
                 <input type="text" id="rfid-input-val" class="form-control" placeholder="e.g. 556677" style="height: 38px;">
+                <select id="rfid-action" class="form-control" aria-label="Attendance action" style="height: 38px; width: auto;">
+                    <option value="check-in">Check in</option>
+                    <option value="check-out">Check out</option>
+                </select>
                 <button type="button" class="btn btn-primary" style="height: 38px; padding: 0 16px;" onclick="triggerRFIDScan()">
-                    Tap Card
+                    Submit
                 </button>
             </div>
         </div>
@@ -123,7 +131,7 @@
             btnStop.classList.add("active");
             status.textContent = "Feed: Off";
             appendConsoleLog("System: Closing camera device.");
-            fetch("/stop_camera");
+            secureFetch("/stop_camera", { method: "POST" });
         }
     }
 </script>

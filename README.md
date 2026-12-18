@@ -1,128 +1,100 @@
-# Smart Attendance System using Face Recognition
+# Smart Attendance System
 
-An intermediate-level, privacy-by-design desktop application built using Python, OpenCV, and CustomTkinter to automate attendance tracking using Face Identification. 
+A locally operated attendance application built with Flask, SQLite, OpenCV YuNet, and OpenCV SFace. The existing face-recognition engine and desktop client are retained; the repository also contains a Flask web console for student enrollment, attendance scanning, roster administration, and report exports.
 
-This system leverages deep learning models running 100% locally on the CPU to detect faces, align them, extract features, and mark attendance in a local SQLite database without uploading any biometric data to the cloud.
+> **Deployment status:** Not deployed. There is no verified public application URL. The current camera implementation accesses the machine running Flask, so a public deployment needs browser-side camera capture and a production hosting/database configuration first.
 
----
+## What works today
 
-## Key Features
+- Admin sign-in backed by Werkzeug password hashes; create the first administrator using the CLI below. There is no shipped default account.
+- Student enrollment from a single-face image or the local camera, storing SFace feature vectors rather than enrollment photos.
+- YuNet face detection and SFace alignment/feature extraction and cosine-similarity matching.
+- SQLite student records, attendance logs, late classification, and one attendance record per student/date.
+- Dashboard summary, roster/profile views, date-filtered attendance logs, and CSV/XLSX exports.
+- Optional RFID tag association, explicit check-in/check-out actions, and manual attendance status correction. The RFID control is a manual tag-entry simulation, not a hardware reader integration.
+- Voice enrollment/check-in code is retained but disabled by default. If enabled, audio is recorded using the host machine's microphone and speech is transcribed through Google Web Speech API; do not enable it without appropriate notice, consent, and privacy review.
+- A legacy CustomTkinter desktop client remains in `src/gui.py`.
 
-- **Real-Time Identification**: Detects and identifies faces at 30 FPS through the webcam feed.
-- **Biometric Enrollment**: Quick enrollment form to record new students. Automatically checks for multiple or missing faces to ensure high-quality biometric data.
-- **Smart Duplicate Prevention**: Ensures attendance is logged at most once per student per day, preventing multiple records for the same scan.
-- **Attendance Spreadsheet Export**: Review logs in a modern table view, filter by date, and export to `.csv` or Excel `.xlsx` spreadsheets.
-- **Modern User Interface**: Responsive dark-mode dashboard built with `CustomTkinter` and styled tables.
-- **Privacy by Design**: Secure local SQLite database, 128-dimensional biometric mathematical hashes (embeddings) instead of raw image files, and an instant deletion/right-to-erasure tool.
+The application currently provides one administrator login role. Faculty/student portals, QR sessions, approval workflows, notifications, prediction/insight features, PostgreSQL, and a production REST API are not implemented. Dashboard figures are computed from SQLite records; they do not represent predicted or fabricated attendance.
 
----
+## Architecture
 
-## Machine Learning Architecture
+```text
+Browser ── Flask/Jinja web console ── SQLite (student records, settings, attendance)
+                    │
+                    ├── OpenCV YuNet: face detection + landmarks
+                    └── OpenCV SFace: landmark alignment + 128D feature extraction
 
-The system avoids heavy dependencies (like TensorFlow or PyTorch) by using OpenCV's built-in **Deep Neural Network (DNN)** module to run pre-trained ONNX models:
+Local desktop client ── same SQLite database and YuNet/SFace engine
+```
 
-1. **Face Detection (YuNet)**:
-   - A fast and lightweight CNN-based detector optimized for real-time edge face detection.
-   - Detects face bounding boxes and 5 key facial landmark points (eyes, nose tip, mouth corners) even under occlusion or poor lighting.
-2. **Face Recognition & Alignment (SFace)**:
-   - Uses the 5 landmarks detected by YuNet to align and crop the face to a standard size (112x112).
-   - Extracts a **128-dimensional mathematical embedding** representing the facial features.
-   - Uses **Cosine Similarity** to compare embeddings. If the similarity score is greater than the threshold (default `0.383`), the face is matched.
+The scanner currently opens the server host's camera through OpenCV and streams frames to the browser. This works for a local single-machine setup; it is not a suitable multi-user cloud camera architecture. Face embeddings are stored as SQLite BLOB values and are **not encrypted at rest**. Treat the database as sensitive biometric data, restrict filesystem access, and do not deploy it with real student data until encryption, access controls, retention, consent, and institution policy have been reviewed.
 
----
+## Technology
 
-## Privacy & Security Considerations
+- Python, Flask, Flask-Login, Jinja templates
+- SQLite for local persistence
+- OpenCV DNN face detection (YuNet) and recognition (SFace), ONNX
+- NumPy, pandas, and openpyxl for embedding operations and exports
+- CustomTkinter for the retained desktop application
 
-Biometric data is highly sensitive. The application implements the following guardrails:
-- **No Photo Storage**: During enrollment, the camera takes a temporary frame to calculate the 128D mathematical embedding. Once the embedding is calculated, the raw image is discarded and **never saved**. The database contains only numeric values (`float32`), which are virtually impossible to reverse-engineer to reconstruct the student's face.
-- **100% Local Execution**: All models execute on the local CPU. No network requests are made, keeping biometric signatures safe from intercept.
-- **Right to Erasure**: The settings menu includes an option to immediately delete a student and their biometrics from the system.
+## Local setup
 
----
+Requirements: Python 3.10+ and a working camera for local scanning. Audio features, when explicitly enabled, also require a compatible microphone and audio dependencies.
 
-## Database Schema
+```bash
+git clone https://github.com/BKiran27/Smart-Attendance-System-Development.git
+cd Smart-Attendance-System-Development
+python -m venv .venv
+source .venv/bin/activate              # Windows: .venv\Scripts\activate
+python -m pip install -r requirements.txt
+export SECRET_KEY="$(python -c 'import secrets; print(secrets.token_hex(32))')"
+flask --app app create-admin
+flask --app app run --host 127.0.0.1
+```
 
-Stored locally in `data/attendance.db` (SQLite):
+Open `http://127.0.0.1:5000`. The first use of `FaceEngine` downloads the YuNet and SFace ONNX models into `models/`. Review the model source and licensing before redistributing them.
 
-### `students` Table
-Stores student enrollment info and biometric hashes.
-- `student_id` (TEXT, Primary Key): Roll Number / ID.
-- `name` (TEXT): Student's full name.
-- `department` (TEXT): Department/Major.
-- `enroll_date` (TIMESTAMP): Time of enrollment.
-- `face_embedding` (BLOB): The 128-dimensional float32 vector serialized to binary bytes.
+The SQLite database defaults to `data/attendance.db`; set `ATTENDANCE_DB_PATH` to use another path. `SECRET_KEY` should be a long, unique secret supplied by the environment. For production, also set `APP_ENV=production` and serve only behind HTTPS; production startup fails if `SECRET_KEY` is missing. Do not commit environment files or secrets.
 
-### `attendance` Table
-Logs scans.
-- `id` (INTEGER, Primary Key Autoincrement)
-- `student_id` (TEXT, Foreign Key referencing `students` on cascade delete)
-- `timestamp` (TIMESTAMP): Exact time of identification.
-- `status` (TEXT): Defaults to 'Present'.
+The optional voice paths are off by default. `ENABLE_VOICE_FEATURES=true` enables server-microphone capture and audio transcription through Google Web Speech API. This transmits voice audio to an external provider and is not a local-only biometric workflow.
 
----
+## Tests
 
-## Installation & Setup
+Run the focused SQLite tests with:
 
-### Prerequisites
-- Python 3.12, 3.13, or 3.14
-- A working webcam
+```bash
+python -m unittest discover -s tests -v
+```
 
-### Steps
+The tests cover duplicate-scan idempotency, administrator password provisioning, and migration of legacy timestamp-based attendance rows.
 
-1. **Clone or navigate to the directory**:
-   ```bash
-   cd smart-attendance-system
-   ```
+## Security and privacy
 
-2. **Create a virtual environment**:
-   ```bash
-   python -m venv venv
-   ```
+- No default administrator password is seeded. Create an account with `flask --app app create-admin`; passwords shorter than 12 characters are rejected.
+- Flask session cookies are HTTP-only and same-site; secure cookies are enabled with `APP_ENV=production`.
+- State-changing form and JSON requests require a session CSRF token.
+- Upload size is capped, temporary enrollment images use server-generated filenames and are removed after processing, and enrollment rejects anything other than exactly one detected face.
+- Database and biometric-vector files are local and unencrypted at rest. Backups and filesystem permissions are the operator's responsibility.
+- Voice processing is disabled unless explicitly enabled and uses an external speech-to-text service when enabled.
+- The system does not currently implement role separation, enrollment consent records, biometric encryption, audit trails for administrative corrections, rate limiting, or an alternate no-biometric student enrollment workflow. Do not use it as a production institutional system until those controls are added and reviewed.
 
-3. **Activate the virtual environment**:
-   - **Windows (PowerShell)**:
-     ```powershell
-     .\venv\Scripts\Activate.ps1
-     ```
-   - **Windows (CMD)**:
-     ```cmd
-     .\venv\Scripts\activate.bat
-     ```
-   - **Linux/macOS**:
-     ```bash
-     source venv/bin/activate
-     ```
+## Deployment
 
-4. **Install dependencies**:
-   ```bash
-   pip install -r requirements.txt
-   ```
+No hosting provider, production database, deployment secrets, or verified live URL are configured in this repository. GitHub Pages cannot host the Python/OpenCV backend. A real production deployment requires, at minimum:
 
-5. **Run the Application**:
-   ```bash
-   python app.py
-   ```
-   *Note: On first launch, the application will automatically download the YuNet and SFace ONNX models (about 40MB total) from OpenCV Zoo to the `models/` directory.*
+1. Replace server-host camera capture with browser `getUserMedia` capture over HTTPS and a protected recognition endpoint.
+2. Select a Python-compatible host and managed database; configure secrets, HTTPS, CORS, backups, and access controls.
+3. Review biometric consent, retention/deletion, encryption at rest, role permissions, audit logs, and rate limits.
+4. Configure and verify the host's deployment pipeline and test the live service from a fresh browser session.
 
----
+Until those steps succeed, this README intentionally does not advertise a live URL.
 
-## How to Use
+## Development roadmap
 
-1. **Enroll Students**:
-   - Go to the **Enroll Student** tab.
-   - Enter their Student ID, Name, and select a Department.
-   - Stand in front of the camera, ensuring the camera preview displays a green rectangle around your face.
-   - Click **Capture & Enroll Biometrics**. A success message will appear and the form will reset.
-
-2. **Run Real-Time Attendance**:
-   - Switch to the **Real-Time Scanner** tab.
-   - As students stand in front of the camera, the system will detect their face, match it against the database, and display their name and similarity score.
-   - If recognized, their attendance is instantly logged in the database and shown in the session events console.
-   - The bounding box turns green on a fresh scan and blue/orange if they have already been marked present for the day.
-
-3. **View Logs and Export**:
-   - Go to the **Attendance Logs** tab to search, filter by date, and view the list of logged students.
-   - Click **Export Report** to save the records as an Excel file (`.xlsx`) or CSV.
-
-4. **Adjust Thresholds**:
-   - Navigate to **Settings & Privacy** to adjust the Cosine Match Threshold using the slider. A lower threshold is more sensitive (matches easily but higher risk of false positives); a higher threshold is stricter (requires closer match).
+1. Introduce browser camera capture and a versioned REST API while retaining YuNet/SFace.
+2. Add explicit biometric consent and a functional non-biometric enrollment/attendance path.
+3. Add role-based administrator, faculty, and student accounts with account management and audit trails.
+4. Add class/subject/session models, time-limited server-validated QR attendance, correction approval, and notifications.
+5. Add data-backed analytics and exports, then evaluate predictions only against real historical records.
+6. Add deployment automation and production hosting after platform configuration and security review.

@@ -3,10 +3,15 @@ import os
 import cv2
 import time
 import shutil
+import secrets
+import hmac
+import re
+import click
 import pandas as pd
 from datetime import datetime
 from flask import (
-    Flask, render_template, request, redirect, url_for, flash, jsonify, Response
+    Flask, abort, render_template, request, redirect, url_for, flash, jsonify,
+    Response, session
 )
 from flask_login import (
     LoginManager, UserMixin, login_user, login_required, logout_user, current_user
@@ -18,13 +23,72 @@ from src.face_engine import FaceEngine
 import src.voice_engine as voice
 
 app = Flask(__name__)
-app.secret_key = "agy-attendance-secret-key-31415"
+app_env = os.environ.get("APP_ENV", "development").lower()
+secret_key = os.environ.get("SECRET_KEY")
+if not secret_key and app_env == "production":
+    raise RuntimeError("SECRET_KEY must be configured when APP_ENV=production.")
+if not secret_key:
+    secret_key = secrets.token_hex(32)
+    app.logger.warning("Using an ephemeral development SECRET_KEY; configure SECRET_KEY to persist sessions.")
+
+app.config.update(
+    SECRET_KEY=secret_key,
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+    SESSION_COOKIE_SECURE=app_env == "production",
+    MAX_CONTENT_LENGTH=5 * 1024 * 1024,
+    ENABLE_VOICE_FEATURES=os.environ.get("ENABLE_VOICE_FEATURES", "").lower() == "true",
+)
 
 login_manager = LoginManager()
 login_manager.init_app(app)
 login_manager.login_view = "login"
 
 # Ensure temp voice directory exists
+@app.context_processor
+def inject_csrf_token():
+    def csrf_token():
+        token = session.get("_csrf_token")
+        if token is None:
+            token = secrets.token_urlsafe(32)
+            session["_csrf_token"] = token
+        return token
+    return {"csrf_token": csrf_token}
+
+
+@app.before_request
+def protect_state_changes():
+    if request.method not in {"POST", "PUT", "PATCH", "DELETE"}:
+        return
+    expected = session.get("_csrf_token", "")
+    supplied = request.headers.get("X-CSRF-Token") or request.form.get("csrf_token", "")
+    if not expected or not supplied or not hmac.compare_digest(expected, supplied):
+        abort(400, description="Missing or invalid CSRF token.")
+
+
+@app.after_request
+def add_security_headers(response):
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault("Permissions-Policy", "microphone=(), geolocation=()")
+    if current_user.is_authenticated:
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.cli.command("create-admin")
+@click.option("--username", prompt=True)
+@click.option("--password", prompt=True, hide_input=True, confirmation_prompt=True)
+def create_admin_command(username, password):
+    """Create an administrator without a shipped default credential."""
+    db.init_db()
+    created, message = db.create_admin_account(username, password)
+    click.echo(message)
+    if not created:
+        raise click.ClickException(message)
+
+
 TEMP_VOICE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "temp_voice")
 os.makedirs(TEMP_VOICE_DIR, exist_ok=True)
 
@@ -61,6 +125,19 @@ class CameraManager:
             self.active_users = 0
 
 camera_manager = CameraManager()
+
+def valid_student_id(value):
+    return bool(value and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", value))
+
+
+def json_payload():
+    payload = request.get_json(silent=True)
+    return payload if isinstance(payload, dict) else {}
+
+
+def payload_text(payload, key):
+    value = payload.get(key, "")
+    return value.strip() if isinstance(value, str) else ""
 
 # ---------- MJPEG Stream Generators ----------
 def gen_video_frames():
@@ -166,6 +243,7 @@ def login():
         
         row = db.get_account_by_username(username)
         if row and check_password_hash(row['password_hash'], password):
+            session.clear()
             login_user(Account(row))
             flash("Welcome to the Attendance Management System!", "success")
             return redirect(url_for("dashboard"))
@@ -174,7 +252,7 @@ def login():
             
     return render_template("login.html")
 
-@app.route("/logout")
+@app.route("/logout", methods=["POST"])
 @login_required
 def logout():
     logout_user()
@@ -193,9 +271,9 @@ def dashboard():
     
     # Calculate daily statistics
     total_enrolled = len(students)
-    present_count = len(logs_today)
+    present_count = sum(1 for log in logs_today if log['status'] == 'Present')
     late_count = sum(1 for l in logs_today if l['status'] == 'Late')
-    absent_count = max(0, total_enrolled - present_count)
+    absent_count = max(0, total_enrolled - present_count - late_count)
     
     stats = {
         'total_enrolled': total_enrolled,
@@ -228,11 +306,12 @@ def dashboard():
 def dashboard_stats_json():
     students = db.get_enrolled_students()
     logs_today = db.get_attendance_logs(date_filter=datetime.now().strftime("%Y-%m-%d"))
+    present_today = sum(1 for log in logs_today if log["status"] in {"Present", "Late"})
     return jsonify({
         'success': True,
         'stats': {
             'total_enrolled': len(students),
-            'present_today': len(logs_today)
+            'present_today': present_today
         }
     })
 
@@ -242,14 +321,21 @@ def dashboard_stats_json():
 def scanner():
     students = db.get_enrolled_students()
     logs_today = db.get_attendance_logs(date_filter=datetime.now().strftime("%Y-%m-%d"))
-    return render_template("scanner.html", active_page="scanner", total_enrolled=len(students), present_today=len(logs_today))
+    present_today = sum(1 for log in logs_today if log["status"] in {"Present", "Late"})
+    return render_template(
+        "scanner.html",
+        active_page="scanner",
+        total_enrolled=len(students),
+        present_today=present_today,
+        voice_enabled=app.config["ENABLE_VOICE_FEATURES"],
+    )
 
 @app.route("/video_feed")
 @login_required
 def video_feed():
     return Response(gen_video_frames(), mimetype='multipart/x-mixed-replace; boundary=frame')
 
-@app.route("/stop_camera")
+@app.route("/stop_camera", methods=["POST"])
 @login_required
 def stop_camera():
     camera_manager.stop_stream()
@@ -260,7 +346,7 @@ def stop_camera():
 def video_feed_enroll():
     return Response(gen_video_frames_enroll(), mimetype='multipart/x-mixed-replace; boundary=frame')
 
-@app.route("/stop_camera_enroll")
+@app.route("/stop_camera_enroll", methods=["POST"])
 @login_required
 def stop_camera_enroll():
     camera_manager.stop_stream()
@@ -270,7 +356,11 @@ def stop_camera_enroll():
 @app.route("/register")
 @login_required
 def register():
-    return render_template("register.html", active_page="register")
+    return render_template(
+        "register.html",
+        active_page="register",
+        voice_enabled=app.config["ENABLE_VOICE_FEATURES"],
+    )
 
 @app.route("/enroll_student_route", methods=["POST"])
 @login_required
@@ -284,60 +374,52 @@ def enroll_student_route():
     if not student_id or not name:
         flash("Demographics name and ID are required.", "error")
         return redirect(url_for("register"))
+    if not valid_student_id(student_id) or len(name) > 120 or len(dept) > 120:
+        flash("Enter a valid student ID and shorter demographic values.", "error")
+        return redirect(url_for("register"))
         
     gallery_file = request.files.get("gallery_file")
     
     if gallery_file and gallery_file.filename != '':
-        # Save temp file
-        temp_path = os.path.join(TEMP_VOICE_DIR, f"temp_{student_id}_img.jpg")
-        gallery_file.save(temp_path)
-        
-        # Load SFace and extract embedding
-        engine = FaceEngine()
-        img = cv2.imread(temp_path)
-        
-        if img is None:
-            flash("Error: Loaded image file is invalid or corrupted.", "error")
-            if os.path.exists(temp_path):
+        import tempfile
+        temp_path = None
+        try:
+            with tempfile.NamedTemporaryFile(dir=TEMP_VOICE_DIR, suffix=".upload", delete=False) as temp_file:
+                temp_path = temp_file.name
+                gallery_file.save(temp_file)
+
+            img = cv2.imread(temp_path)
+            if img is None:
+                flash("The uploaded image is invalid or corrupted.", "error")
+                return redirect(url_for("register"))
+
+            max_dim = 1200
+            h, w = img.shape[:2]
+            if max(h, w) > max_dim:
+                scale = max_dim / max(h, w)
+                img = cv2.resize(img, (int(w * scale), int(h * scale)))
+
+            engine = FaceEngine()
+            faces = engine.detect_faces(img)
+            if faces is None or len(faces) != 1:
+                flash("The image must contain exactly one detectable face.", "error")
+                return redirect(url_for("register"))
+
+            emb = engine.extract_embedding(img, faces[0])
+            if emb is None:
+                flash("Face alignment or feature extraction failed. Try a clearer image.", "error")
+                return redirect(url_for("register"))
+
+            db.enroll_student(student_id, name, dept, emb, append=append)
+            if rfid_tag:
+                success_rfid, msg_rfid = db.link_rfid_tag(student_id, rfid_tag)
+                if not success_rfid:
+                    flash(f"Profile saved but RFID linking failed: {msg_rfid}", "warning")
+            flash(f"Successfully registered student {name} using gallery upload.", "success")
+            return redirect(url_for("people"))
+        finally:
+            if temp_path and os.path.exists(temp_path):
                 os.remove(temp_path)
-            return redirect(url_for("register"))
-            
-        # Downscale large files
-        max_dim = 1200
-        h, w = img.shape[:2]
-        if max(h, w) > max_dim:
-            scale = max_dim / max(h, w)
-            img = cv2.resize(img, (int(w * scale), int(h * scale)))
-            
-        faces = engine.detect_faces(img)
-        if faces is None or len(faces) == 0:
-            flash("Error: No face detected in the uploaded image.", "error")
-            os.remove(temp_path)
-            return redirect(url_for("register"))
-        elif len(faces) > 1:
-            flash("Error: Multiple faces detected. Please upload an image with exactly one face.", "error")
-            os.remove(temp_path)
-            return redirect(url_for("register"))
-            
-        emb = engine.extract_embedding(img, faces[0])
-        
-        if emb is None:
-            flash("Error: Aligned face was too blurry or SFace feature extraction failed.", "error")
-            os.remove(temp_path)
-            return redirect(url_for("register"))
-            
-        # Enroll in DB
-        db.enroll_student(student_id, name, dept, emb, append=append)
-        
-        # Link RFID if provided
-        if rfid_tag:
-            success_rfid, msg_rfid = db.link_rfid_tag(student_id, rfid_tag)
-            if not success_rfid:
-                flash(f"Profile saved but RFID linking failed: {msg_rfid}", "warning")
-                
-        os.remove(temp_path)
-        flash(f"Successfully registered student {name} using gallery upload!", "success")
-        return redirect(url_for("people"))
         
     flash("Please select a photo file or use the live camera to enroll the student.", "error")
     return redirect(url_for("register"))
@@ -345,18 +427,25 @@ def enroll_student_route():
 @app.route("/capture_and_enroll_webcam", methods=["POST"])
 @login_required
 def capture_and_enroll_webcam():
-    data = request.json
-    student_id = data.get("student_id", "").strip()
-    name = data.get("name", "").strip()
-    dept = data.get("department", "").strip()
+    data = json_payload()
+    student_id = payload_text(data, "student_id")
+    name = payload_text(data, "name")
+    dept = payload_text(data, "department")
     append = data.get("append") is True
-    rfid_tag = data.get("rfid_tag", "").strip()
+    rfid_tag = payload_text(data, "rfid_tag")
     image_data = data.get("image_data")
     
+    if not valid_student_id(student_id) or not name or len(name) > 120 or not dept or len(dept) > 120:
+        return jsonify({'success': False, 'message': 'Student ID, name, and department are required.'}), 400
+
     if image_data:
         import base64
         import numpy as np
         try:
+            if not isinstance(image_data, str):
+                raise ValueError("Image data must be a string.")
+            if len(image_data) > 4_500_000:
+                return jsonify({'success': False, 'message': 'Image exceeds the 4.5 MB upload limit.'}), 413
             if "," in image_data:
                 image_data = image_data.split(",")[1]
             img_bytes = base64.b64decode(image_data)
@@ -378,8 +467,8 @@ def capture_and_enroll_webcam():
     engine = FaceEngine()
     
     faces = engine.detect_faces(frame)
-    if faces is None or len(faces) == 0:
-        return jsonify({'success': False, 'message': 'Error: No face detected in camera viewport.'})
+    if faces is None or len(faces) != 1:
+        return jsonify({'success': False, 'message': 'Exactly one face must be visible in the camera viewport.'}), 400
         
     emb = engine.extract_embedding(frame, faces[0])
     
@@ -397,9 +486,20 @@ def capture_and_enroll_webcam():
 @app.route("/voice_enroll_sample", methods=["POST"])
 @login_required
 def voice_enroll_sample():
-    data = request.json
-    student_id = data.get("student_id", "").strip()
-    num = int(data.get("sample_num", 1))
+    if not app.config["ENABLE_VOICE_FEATURES"]:
+        return jsonify({'success': False, 'message': 'Voice features are disabled by the administrator.'}), 503
+    data = json_payload()
+    student_id = payload_text(data, "student_id")
+    try:
+        num = int(data.get("sample_num", 1))
+    except (TypeError, ValueError):
+        return jsonify({'success': False, 'message': 'Sample number must be 1, 2, or 3.'}), 400
+    if not valid_student_id(student_id) or num not in {1, 2, 3}:
+        return jsonify({'success': False, 'message': 'Invalid student ID or sample number.'}), 400
+    if not any(
+        student["student_id"] == student_id for student in db.get_enrolled_students()
+    ):
+        return jsonify({'success': False, 'message': 'Student is not enrolled.'}), 404
     
     # Save temporary file path
     filename = os.path.join(TEMP_VOICE_DIR, f"{student_id}_sample_{num}.wav")
@@ -414,8 +514,12 @@ def voice_enroll_sample():
 @app.route("/voice_enroll_compile", methods=["POST"])
 @login_required
 def voice_enroll_compile():
-    data = request.json
-    student_id = data.get("student_id", "").strip()
+    if not app.config["ENABLE_VOICE_FEATURES"]:
+        return jsonify({'success': False, 'message': 'Voice features are disabled by the administrator.'}), 503
+    data = json_payload()
+    student_id = payload_text(data, "student_id")
+    if not valid_student_id(student_id):
+        return jsonify({'success': False, 'message': 'Invalid student ID.'}), 400
     
     samples = [
         os.path.join(TEMP_VOICE_DIR, f"{student_id}_sample_1.wav"),
@@ -441,6 +545,8 @@ def voice_enroll_compile():
 @app.route("/voice_feed", methods=["POST"])
 @login_required
 def voice_feed():
+    if not app.config["ENABLE_VOICE_FEATURES"]:
+        return jsonify({'success': False, 'message': 'Voice features are disabled by the administrator.'}), 503
     # 1. Record query voice sample from default host microphone
     query_wav = os.path.join(TEMP_VOICE_DIR, "query_voice.wav")
     success_rec = voice.record_audio(duration=3.0, filename=query_wav)
@@ -492,18 +598,21 @@ def voice_feed():
         
     if verified:
         success_log, msg = db.log_attendance(student_id, method="Voice")
-        return jsonify({'success': True, 'message': f"Authenticated Speaker {name} ({score:.2f}) -> {msg}"})
+        return jsonify({'success': success_log, 'message': f"Authenticated Speaker {name} ({score:.2f}) -> {msg}"})
     else:
         return jsonify({'success': False, 'message': f"Biometric voiceprint verification failed for {name} (Similarity: {score:.2f}, Cutoff is {threshold})."})
 
 @app.route("/rfid_feed", methods=["POST"])
 @login_required
 def rfid_feed():
-    data = request.json
-    tag = data.get("rfid_tag", "").strip()
+    data = json_payload()
+    tag = payload_text(data, "rfid_tag")
+    action = payload_text(data, "action") or "check-in"
     
     if not tag:
         return jsonify({'success': False, 'message': 'Missing Card tag serial.'})
+    if action not in {"check-in", "check-out"}:
+        return jsonify({'success': False, 'message': 'Unsupported attendance action.'}), 400
         
     student = db.get_student_by_rfid(tag)
     if not student:
@@ -512,8 +621,11 @@ def rfid_feed():
     student_id = student['student_id']
     name = student['name']
     
-    success_log, msg = db.log_attendance(student_id, method="RFID")
-    return jsonify({'success': True, 'message': f"RFID Card read: {name} -> {msg}"})
+    if action == "check-out":
+        success_log, msg = db.log_checkout(student_id)
+    else:
+        success_log, msg = db.log_attendance(student_id, method="RFID")
+    return jsonify({'success': success_log, 'message': f"RFID Card read: {name} -> {msg}"})
 
 # ---------- Roster Directory Details ----------
 @app.route("/people")
@@ -547,9 +659,11 @@ def student_profile_details(student_id):
 @app.route("/link_rfid", methods=["POST"])
 @login_required
 def link_rfid():
-    data = request.json
-    student_id = data.get("student_id", "").strip()
-    tag = data.get("rfid_tag", "").strip()
+    data = json_payload()
+    student_id = payload_text(data, "student_id")
+    tag = payload_text(data, "rfid_tag")
+    if not valid_student_id(student_id):
+        return jsonify({'success': False, 'message': 'Invalid student ID.'}), 400
     
     success, msg = db.link_rfid_tag(student_id, tag)
     return jsonify({'success': success, 'message': msg})
@@ -557,10 +671,12 @@ def link_rfid():
 @app.route("/manual_override", methods=["POST"])
 @login_required
 def manual_override():
-    data = request.json
-    student_id = data.get("student_id", "").strip()
-    date_str = data.get("date", "").strip()
-    status = data.get("status", "").strip()
+    data = json_payload()
+    student_id = payload_text(data, "student_id")
+    date_str = payload_text(data, "date")
+    status = payload_text(data, "status")
+    if not valid_student_id(student_id):
+        return jsonify({'success': False, 'message': 'Invalid student ID.'}), 400
     
     success, msg = db.manual_attendance_override(student_id, date_str, status)
     return jsonify({'success': success, 'message': msg})
@@ -568,6 +684,8 @@ def manual_override():
 @app.route("/delete_student/<student_id>", methods=["POST"])
 @login_required
 def delete_student(student_id):
+    if not valid_student_id(student_id):
+        abort(400, description="Invalid student ID.")
     # Erase voiceprint .npy file if any
     vp_path = os.path.join(voice.get_default_voiceprints_dir(), f"{student_id}.npy")
     if os.path.exists(vp_path):
@@ -646,10 +764,20 @@ def save_settings():
     late_time = request.form.get("late_cutoff_time", "09:30").strip()
     face_thresh = request.form.get("confidence_threshold", "0.383").strip()
     voice_thresh = request.form.get("voice_threshold", "0.70").strip()
-    
+    try:
+        datetime.strptime(late_time, "%H:%M")
+        face_value = float(face_thresh)
+        voice_value = float(voice_thresh)
+    except ValueError:
+        flash("Settings contain an invalid time or threshold.", "error")
+        return redirect(url_for("settings"))
+    if not 0.1 <= face_value <= 0.9 or not 0.4 <= voice_value <= 0.95:
+        flash("Recognition thresholds are outside their allowed ranges.", "error")
+        return redirect(url_for("settings"))
+
     db.set_setting("late_cutoff_time", late_time)
-    db.set_setting("confidence_threshold", face_thresh)
-    db.set_setting("voice_threshold", voice_thresh)
+    db.set_setting("confidence_threshold", f"{face_value:.2f}")
+    db.set_setting("voice_threshold", f"{voice_value:.2f}")
     
     flash("System configuration parameters saved successfully.", "success")
     return redirect(url_for("settings"))

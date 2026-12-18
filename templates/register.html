@@ -12,6 +12,7 @@
         </h3>
         
         <form id="enrollment-form" action="{{ url_for('enroll_student_route') }}" method="POST" enctype="multipart/form-data">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <div class="form-group">
                 <label for="enroll-id">Student ID / Unique Roll No.</label>
                 <input type="text" id="enroll-id" name="student_id" class="form-control" placeholder="e.g. CS2026-004" required>
@@ -35,9 +36,12 @@
 
             <div style="margin: 24px 0; border-top: 1px solid var(--border-color); padding-top: 15px;">
                 <h4 style="font-size: 13px; font-weight: 600; margin-bottom: 10px;"><i class="fa-solid fa-microphone text-warning"></i> Voice Authentication (Multi-Modal)</h4>
-                <button type="button" class="btn btn-secondary btn-block" onclick="openModal('voice-modal')">
+                <button type="button" class="btn btn-secondary btn-block" onclick="openModal('voice-modal')" {% if not voice_enabled %}disabled aria-describedby="voice-disabled-note"{% endif %}>
                     <i class="fa-solid fa-waveform-lines"></i> Setup Biometric Voiceprint
                 </button>
+                {% if not voice_enabled %}
+                <p id="voice-disabled-note" class="text-muted" role="note">Voice enrollment is disabled by the administrator. It records audio on the server microphone.</p>
+                {% endif %}
             </div>
 
             <div style="margin: 24px 0; border-top: 1px solid var(--border-color); padding-top: 15px;">
@@ -206,7 +210,7 @@
         // Extract base64 image data url
         const imgData = canvas.toDataURL("image/jpeg");
         
-        fetch("/capture_and_enroll_webcam", {
+        secureFetch("/capture_and_enroll_webcam", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
