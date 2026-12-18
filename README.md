@@ -1,128 +1,148 @@
-# Smart Attendance System using Face Recognition
+# AI Smart Attendance System (Multi-Modal Biometric Web Platform)
 
-An intermediate-level, privacy-by-design desktop application built using Python, OpenCV, and CustomTkinter to automate attendance tracking using Face Identification. 
+[![Python](https://img.shields.io/badge/Python-3.11%2B-blue?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
+[![Flask](https://img.shields.io/badge/Flask-3.0%2B-000000?style=for-the-badge&logo=flask&logoColor=white)](https://flask.palletsprojects.com/)
+[![OpenCV](https://img.shields.io/badge/OpenCV-YuNet%20%2B%20SFace-5C3EE8?style=for-the-badge&logo=opencv&logoColor=white)](https://opencv.org/)
+[![SQLite](https://img.shields.io/badge/SQLite-Local%20DB-003B57?style=for-the-badge&logo=sqlite&logoColor=white)](https://www.sqlite.org/)
 
-This system leverages deep learning models running 100% locally on the CPU to detect faces, align them, extract features, and mark attendance in a local SQLite database without uploading any biometric data to the cloud.
+A full-stack, privacy-first **Multi-Modal Smart Attendance System** built with **Flask**, **OpenCV DNN (YuNet + SFace)**, **Acoustic Voice Verification**, **Contactless RFID Tagging**, and **SQLite**. Designed with a responsive dark-mode analytics dashboard, real-time scanning, and zero heavy deep-learning frameworks (no PyTorch or TensorFlow required).
+
+---
+
+## Live Demo
+
+> **Live Application:** _Deployment pending Railway authentication — link will be added here once live._
+>
+> **Demo Admin Credentials:**
+> - **Username:** `admin`
+> - **Password:** `admin123`
 
 ---
 
 ## Key Features
 
-- **Real-Time Identification**: Detects and identifies faces at 30 FPS through the webcam feed.
-- **Biometric Enrollment**: Quick enrollment form to record new students. Automatically checks for multiple or missing faces to ensure high-quality biometric data.
-- **Smart Duplicate Prevention**: Ensures attendance is logged at most once per student per day, preventing multiple records for the same scan.
-- **Attendance Spreadsheet Export**: Review logs in a modern table view, filter by date, and export to `.csv` or Excel `.xlsx` spreadsheets.
-- **Modern User Interface**: Responsive dark-mode dashboard built with `CustomTkinter` and styled tables.
-- **Privacy by Design**: Secure local SQLite database, 128-dimensional biometric mathematical hashes (embeddings) instead of raw image files, and an instant deletion/right-to-erasure tool.
+- **Analytics Dashboard**: Live KPI cards (Total Roster, Present Today, Late Check-Ins, Absent), 7-day attendance trend charts, and daily status breakdown powered by **Chart.js**.
+- **Deep Learning Face Recognition (YuNet + SFace)**:
+  - **YuNet** CNN face detector with 5-point facial landmark alignment.
+  - **SFace** 128-dimensional embedding extraction with Cosine Similarity matching.
+  - Supports **up to 5 face samples per student** for high-accuracy recognition across angles and lighting.
+- **Dual Face Enrollment Modes**:
+  - **Browser Live Webcam (HTML5 `getUserMedia`)**: Capture snapshots directly in the browser without locking server camera resources.
+  - **Gallery Photo Upload**: Upload existing student photos from disk with automatic single-face validation.
+- **Acoustic Voice Biometrics**:
+  - Records 3 voice samples, extracts normalized **20-band log-spaced FFT spectrogram fingerprints**, and verifies speakers via Cosine Similarity + Google Web Speech transcription.
+- **Contactless RFID Card Integration**:
+  - Map unique RFID serial tags to student profiles with duplicate-tag protection and an interactive RFID tap simulator.
+- **Intelligent Check-In / Check-Out Engine**:
+  - **1st Scan**: Marks `Check-In` (`Present` or `Late` based on configurable cutoff time, default `09:30`).
+  - **2nd Scan**: Marks `Check-Out` on the same day.
+  - **Duplicate Guard**: Prevents accidental double-logging after check-out.
+- **Directory, Manual Overrides & Exports**:
+  - Searchable student profiles, manual attendance status overrides, cascade profile deletion (Right to Erasure), and one-click **Excel (`.xlsx`)** & **CSV** report exports.
 
 ---
 
-## Machine Learning Architecture
+## System Architecture
 
-The system avoids heavy dependencies (like TensorFlow or PyTorch) by using OpenCV's built-in **Deep Neural Network (DNN)** module to run pre-trained ONNX models:
-
-1. **Face Detection (YuNet)**:
-   - A fast and lightweight CNN-based detector optimized for real-time edge face detection.
-   - Detects face bounding boxes and 5 key facial landmark points (eyes, nose tip, mouth corners) even under occlusion or poor lighting.
-2. **Face Recognition & Alignment (SFace)**:
-   - Uses the 5 landmarks detected by YuNet to align and crop the face to a standard size (112x112).
-   - Extracts a **128-dimensional mathematical embedding** representing the facial features.
-   - Uses **Cosine Similarity** to compare embeddings. If the similarity score is greater than the threshold (default `0.383`), the face is matched.
-
----
-
-## Privacy & Security Considerations
-
-Biometric data is highly sensitive. The application implements the following guardrails:
-- **No Photo Storage**: During enrollment, the camera takes a temporary frame to calculate the 128D mathematical embedding. Once the embedding is calculated, the raw image is discarded and **never saved**. The database contains only numeric values (`float32`), which are virtually impossible to reverse-engineer to reconstruct the student's face.
-- **100% Local Execution**: All models execute on the local CPU. No network requests are made, keeping biometric signatures safe from intercept.
-- **Right to Erasure**: The settings menu includes an option to immediately delete a student and their biometrics from the system.
-
----
-
-## Database Schema
-
-Stored locally in `data/attendance.db` (SQLite):
-
-### `students` Table
-Stores student enrollment info and biometric hashes.
-- `student_id` (TEXT, Primary Key): Roll Number / ID.
-- `name` (TEXT): Student's full name.
-- `department` (TEXT): Department/Major.
-- `enroll_date` (TIMESTAMP): Time of enrollment.
-- `face_embedding` (BLOB): The 128-dimensional float32 vector serialized to binary bytes.
-
-### `attendance` Table
-Logs scans.
-- `id` (INTEGER, Primary Key Autoincrement)
-- `student_id` (TEXT, Foreign Key referencing `students` on cascade delete)
-- `timestamp` (TIMESTAMP): Exact time of identification.
-- `status` (TEXT): Defaults to 'Present'.
+```text
++-------------------------------------------------------------------+
+|                     Flask Web Application (app.py)                |
+|  Auth (Flask-Login) | Dashboard | Scanner | Enroll | Logs/Export  |
++------------------+--------------------+--------------------+------+
+                   |                    |                    |
+        +----------v-------+  +---------v--------+  +--------v--------+
+        |   Face Engine    |  |   Voice Engine   |  |  RFID & Logs    |
+        |  YuNet + SFace   |  |  20-Band Log FFT |  |  Tag Mapping    |
+        | (128-D Cosine)   |  |  + Speech-to-Txt |  |  Check-In/Out   |
+        +----------+-------+  +---------+--------+  +--------+--------+
+                   |                    |                    |
+                   +--------------------+--------------------+
+                                        |
+                             +----------v----------+
+                             |   SQLite Database   |
+                             | data/attendance.db  |
+                             +---------------------+
+```
 
 ---
 
-## Installation & Setup
+## Privacy & Security by Design
+
+- **No Raw Face Photos Stored**: Uploaded or captured images are processed in memory/temp storage to compute 128-D `float32` mathematical embeddings, then immediately discarded.
+- **Right to Erasure**: Deleting a student profile cascades across attendance logs and deletes stored `.npy` voiceprints.
+- **Protected Admin Portal**: All routes are secured behind `Flask-Login` session authentication and hashed password storage (`werkzeug.security`).
+
+---
+
+## Database Schema (`data/attendance.db`)
+
+| Table | Purpose | Key Columns |
+| :--- | :--- | :--- |
+| `accounts` | Admin authentication | `id`, `username`, `password_hash` |
+| `students` | Student roster & biometrics | `student_id` (PK), `name`, `department`, `face_embeddings`, `rfid_tag`, `voiceprint_path`, `enroll_date` |
+| `attendance` | Daily check-in / check-out logs | `id`, `student_id` (FK), `date`, `check_in_time`, `check_out_time`, `status`, `method` |
+| `settings` | System thresholds & cutoff | `key`, `value` (`late_cutoff_time`, `confidence_threshold`, `voice_threshold`) |
+
+---
+
+## Local Installation & Setup
 
 ### Prerequisites
-- Python 3.12, 3.13, or 3.14
-- A working webcam
+- Python 3.11+
+- Webcam & Microphone (optional for browser capture / voice enrollment)
 
-### Steps
+### Quick Start
 
-1. **Clone or navigate to the directory**:
+1. **Clone the repository**:
    ```bash
-   cd smart-attendance-system
+   git clone https://github.com/BKiran27/Smart-Attendance-System-Development.git
+   cd Smart-Attendance-System-Development
    ```
 
-2. **Create a virtual environment**:
-   ```bash
-   python -m venv venv
-   ```
-
-3. **Activate the virtual environment**:
+2. **Create and activate a virtual environment**:
    - **Windows (PowerShell)**:
      ```powershell
+     python -m venv venv
      .\venv\Scripts\Activate.ps1
      ```
-   - **Windows (CMD)**:
-     ```cmd
-     .\venv\Scripts\activate.bat
-     ```
-   - **Linux/macOS**:
+   - **Linux / macOS**:
      ```bash
+     python3 -m venv venv
      source venv/bin/activate
      ```
 
-4. **Install dependencies**:
+3. **Install dependencies**:
    ```bash
    pip install -r requirements.txt
    ```
 
-5. **Run the Application**:
+4. **Run the application**:
    ```bash
    python app.py
    ```
-   *Note: On first launch, the application will automatically download the YuNet and SFace ONNX models (about 40MB total) from OpenCV Zoo to the `models/` directory.*
+   > *On first launch, YuNet and SFace ONNX models (~40 MB) are automatically downloaded to `models/`.*
+
+5. **Open in Browser**:
+   Navigate to `http://127.0.0.1:5000` and sign in with `admin` / `admin123`.
 
 ---
 
-## How to Use
+## Cloud Deployment (Railway / Gunicorn)
 
-1. **Enroll Students**:
-   - Go to the **Enroll Student** tab.
-   - Enter their Student ID, Name, and select a Department.
-   - Stand in front of the camera, ensuring the camera preview displays a green rectangle around your face.
-   - Click **Capture & Enroll Biometrics**. A success message will appear and the form will reset.
+This repository includes a production `Procfile` configured for Gunicorn:
 
-2. **Run Real-Time Attendance**:
-   - Switch to the **Real-Time Scanner** tab.
-   - As students stand in front of the camera, the system will detect their face, match it against the database, and display their name and similarity score.
-   - If recognized, their attendance is instantly logged in the database and shown in the session events console.
-   - The bounding box turns green on a fresh scan and blue/orange if they have already been marked present for the day.
+```text
+web: gunicorn app:app --bind 0.0.0.0:$PORT --workers 1 --threads 4 --timeout 120
+```
 
-3. **View Logs and Export**:
-   - Go to the **Attendance Logs** tab to search, filter by date, and view the list of logged students.
-   - Click **Export Report** to save the records as an Excel file (`.xlsx`) or CSV.
+Set an optional `SECRET_KEY` environment variable in production for session security.
 
-4. **Adjust Thresholds**:
-   - Navigate to **Settings & Privacy** to adjust the Cosine Match Threshold using the slider. A lower threshold is more sensitive (matches easily but higher risk of false positives); a higher threshold is stricter (requires closer match).
+---
+
+## Automated Verification
+
+Run the built-in 7-step verification suite covering DB initialization, multi-sample face enrollment, RFID duplicate blocking, check-in/check-out transitions, voice FFT matching, manual overrides, and cascade deletion:
+
+```bash
+python verify_system.py
+```

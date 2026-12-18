@@ -18,7 +18,7 @@ from src.face_engine import FaceEngine
 import src.voice_engine as voice
 
 app = Flask(__name__)
-app.secret_key = "agy-attendance-secret-key-31415"
+app.secret_key = os.environ.get("SECRET_KEY", "agy-attendance-secret-key-31415")
 
 login_manager = LoginManager()
 login_manager.init_app(app)
@@ -27,6 +27,9 @@ login_manager.login_view = "login"
 # Ensure temp voice directory exists
 TEMP_VOICE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "temp_voice")
 os.makedirs(TEMP_VOICE_DIR, exist_ok=True)
+
+# Initialize database on module load (required for Gunicorn / WSGI deployments)
+db.init_db()
 
 class Account(UserMixin):
     def __init__(self, row):
@@ -688,8 +691,9 @@ def wipe_system_database():
 
 if __name__ == "__main__":
     db.init_db()
+    port = int(os.environ.get("PORT", 5000))
     print("--------------------------------------------------")
     print("Initializing Multi-Modal Flask Web Attendance...")
-    print("Access locally at http://127.0.0.1:5000")
+    print(f"Access locally at http://127.0.0.1:{port}")
     print("--------------------------------------------------")
-    app.run(host="127.0.0.1", port=5000, debug=False)
+    app.run(host="0.0.0.0", port=port, debug=False)
